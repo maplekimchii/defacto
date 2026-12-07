@@ -17,6 +17,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { activeTab, analyze, health, START_COMMAND, toContent } from "./api.js";
 import { OPINION_LABEL, OpinionBar } from "./OpinionBar.jsx";
 
+const loadTab = async (tabId) => (await chrome.storage.session.get(`tab:${tabId}`))[`tab:${tabId}`];
+const sameUrl = (a, b) => a?.split("#")[0] === b?.split("#")[0];
+const saveTab = (tabId, value) => chrome.storage.session.set({ [`tab:${tabId}`]: value });
+
 export function App() {
   const [phase, setPhase] = useState("loading"); // idle | loading | done | offline | no-article | error
   const [result, setResult] = useState(null);
@@ -27,6 +31,7 @@ export function App() {
   const [pasted, setPasted] = useState("");
   const [keys, setKeys] = useState({ llm: false, jev: false });
   const [notice, setNotice] = useState(null);
+  const [applyTick, setApplyTick] = useState(0);
   const tabRef = useRef(null);
   const fromPage = useRef(false);
   // Each run takes a number; a reply for an older run (tab switched, engine flipped) is dropped.
@@ -53,6 +58,8 @@ export function App() {
         input = ex;
       }
       const res = await analyze({ ...input, engine: useEngine });
+      // Tie the result to its tab even if the user has moved on; it shows when they come back.
+      if (tab?.id) await saveTab(tab.id, { url: tab.url, result: res, engine: useEngine, fromPage: !source });
       if (stale()) return;
       setResult(res);
       setPhase("done");
@@ -69,28 +76,56 @@ export function App() {
     }
   }, []);
 
-  // First open: analyze the current page. Switching tabs or navigating resets to idle.
+  // Show a tab's saved analysis, if it has one for its current URL.
+  const show = useCallback(async (tab) => {
+    seq.current++; // drop the reply of a run for another tab (it still saves to its own tab)
+    tabRef.current = tab?.id ?? null;
+    const saved = tab?.id && (await loadTab(tab.id));
+    if (saved && sameUrl(saved.url, tab.url)) {
+      fromPage.current = saved.fromPage;
+      setEngine(saved.engine);
+      setResult(saved.result);
+      setNotice(null);
+      setPhase("done");
+      setApplyTick((t) => t + 1);
+      return true;
+    }
+    setResult(null);
+    setNotice(null);
+    setPhase("idle");
+    return false;
+  }, []);
+
+  // First open: show this tab's saved analysis, or analyze the page.
+  // An analysis stays with its tab until the tab goes to another URL or the user re-runs it.
   useEffect(() => {
-    // Opened from "Analyze selection": the panel may mount after the selection was stored.
-    chrome.storage.session.get("selection").then(({ selection }) => {
+    activeTab().then(async (tab) => {
+      if (await show(tab)) return;
+      // Opened from "Analyze selection": the panel may mount after the selection was stored.
+      const { selection } = await chrome.storage.session.get("selection");
       if (selection && Date.now() - selection.at < 5000) {
         chrome.storage.session.remove("selection");
         run({ title: "", text: selection.text }, "local");
       } else run(null, "local");
     });
-    const reset = () => {
-      seq.current++;
-      setResult(null);
-      setPhase("idle");
+    const onActivated = ({ tabId }) => chrome.tabs.get(tabId).then(show);
+    const onUpdated = (tabId, info, tab) => {
+      if (info.url) {
+        if (tabId === tabRef.current) show(tab); // a new URL has no saved analysis: idle
+      } else if (info.status === "complete" && tabId === tabRef.current) {
+        setApplyTick((t) => t + 1); // same page reloaded: put the highlights back
+      }
     };
-    const onUpdated = (tabId, info) => tabId === tabRef.current && info.status === "complete" && reset();
-    chrome.tabs.onActivated.addListener(reset);
+    const onRemoved = (tabId) => chrome.storage.session.remove(`tab:${tabId}`);
+    chrome.tabs.onActivated.addListener(onActivated);
     chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
     return () => {
-      chrome.tabs.onActivated.removeListener(reset);
+      chrome.tabs.onActivated.removeListener(onActivated);
       chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved.removeListener(onRemoved);
     };
-  }, [run]);
+  }, [run, show]);
 
   // "Analyze selection" from the right-click menu.
   useEffect(() => {
@@ -118,7 +153,7 @@ export function App() {
         );
       })
       .catch(() => {});
-  }, [phase, result, factsFirst, neutralWording]);
+  }, [phase, result, factsFirst, neutralWording, applyTick]);
 
   const scrollTo = (sentenceId) =>
     tabRef.current && toContent(tabRef.current, { type: "scrollTo", sentenceId }).catch(() => {});
@@ -196,6 +231,7 @@ export function App() {
         phase === "done" && (
           <LayoutFooter hasDivider>
             <VStack gap={3} paddingInline={4} paddingBlock={3}>
+              <Button label="Re-analyze this page" size="sm" onClick={() => run(null, engine)} />
               <Switch
                 label="Facts first"
                 description="Blur the article until you choose to read it."
