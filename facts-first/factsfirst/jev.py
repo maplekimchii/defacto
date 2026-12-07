@@ -88,6 +88,9 @@ class JevEngine:
     def classify(self, sentences: list[str]) -> list[Labels]:
         if not sentences:
             return []
+        return parse_response(self.raw(sentences), len(sentences))
+
+    def raw(self, sentences: list[str]) -> dict:
         req = urllib.request.Request(
             URL,
             data=json.dumps(build_request(sentences)).encode(),
@@ -101,4 +104,4 @@ class JevEngine:
             raise JevError(f"Jev HTTP {e.code}: {e.read()[:200]!r}") from e
         except (urllib.error.URLError, TimeoutError, ValueError) as e:
             raise JevError(f"Jev unreachable or bad reply: {e}") from e
-        return parse_response(resp, len(sentences))
+        return resp

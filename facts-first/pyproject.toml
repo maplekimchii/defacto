@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "httpx"]
+dev = ["pytest", "httpx", "scikit-learn", "pyarrow<20"]
 
 [build-system]
 requires = ["setuptools>=68"]
