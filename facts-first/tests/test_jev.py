@@ -35,3 +35,24 @@ def test_parse_response_rejects_empty_answers():
 def test_engine_without_key_raises():
     with pytest.raises(JevError):
         JevEngine(None)
+
+
+def test_missing_confidence_counts_as_sure():
+    resp = {"answers": {"b0": {"choice": "non-biased", "confidence": None}, "o0": {"choice": "factual", "confidence": None}}}
+    lab = parse_response(resp, 1)[0]
+    assert lab.biased_prob == 0.0
+    assert lab.opinion_probs["factual"] == 1.0
+
+
+def test_classify_batches_requests(monkeypatch):
+    seen = []
+
+    def fake_raw(self, batch):
+        seen.append(len(batch))
+        return {"answers": {**{f"b{i}": {"choice": "biased", "confidence": 1} for i in range(len(batch))},
+                            **{f"o{i}": {"choice": "factual", "confidence": 1} for i in range(len(batch))}}}
+
+    monkeypatch.setattr(JevEngine, "raw", fake_raw)
+    out = JevEngine("k").classify([f"s{i}" for i in range(45)])
+    assert len(out) == 45
+    assert sorted(seen) == [5, 20, 20]

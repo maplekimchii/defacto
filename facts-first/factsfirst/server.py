@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
+log = logging.getLogger("factsfirst")
 app = FastAPI(title="Facts First", lifespan=lifespan)
 
 
@@ -94,7 +96,11 @@ def analyze(req: AnalyzeRequest) -> dict:
     )[:SHAP_SENTENCES]
     loaded = {i: app.state.highlighter.loaded_words(sentences[i]) for i in flagged}
 
-    rw = rewrite(req.title, sentences, labels, loaded)
+    try:
+        rw = rewrite(req.title, sentences, labels, loaded)
+    except Exception as e:  # LLM down, rate-limited or bad JSON: keep the classifier result
+        log.warning("rewrite failed: %s", e)
+        rw = None
     for i, words in loaded.items():
         for w in words:
             w.neutral = (rw.neutral.get(i, {}).get(w.word) if rw else None)

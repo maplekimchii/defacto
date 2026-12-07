@@ -28,32 +28,41 @@ export function App() {
   const [keys, setKeys] = useState({ llm: false, jev: false });
   const [notice, setNotice] = useState(null);
   const tabRef = useRef(null);
+  const fromPage = useRef(false);
+  // Each run takes a number; a reply for an older run (tab switched, engine flipped) is dropped.
+  const seq = useRef(0);
 
-  const run = useCallback(async (source, useEngine) => {
+  const run = useCallback(async (source, useEngine, fallbackNotice = null) => {
+    const my = ++seq.current;
+    const stale = () => my !== seq.current;
     setPhase("loading");
-    setNotice(null);
+    setNotice(fallbackNotice);
     const h = await health();
+    if (stale()) return;
     if (!h) return setPhase("offline");
     setKeys(h);
     try {
       const tab = await activeTab();
       tabRef.current = tab?.id ?? null;
+      fromPage.current = !source;
       let input = source;
       if (!input) {
         const ex = tab?.id ? await toContent(tab.id, { type: "extract" }).catch(() => null) : null;
+        if (stale()) return;
         if (!ex || ex.error) return setPhase("no-article");
         input = ex;
       }
       const res = await analyze({ ...input, engine: useEngine });
+      if (stale()) return;
       setResult(res);
       setPhase("done");
     } catch (e) {
+      if (stale()) return;
       if (e.kind === "offline") return setPhase("offline");
       if (e.kind === "empty") return setPhase("no-article");
-      if (e.kind === "jev-key") {
+      if (e.kind === "jev") {
         setEngine("local");
-        setNotice("Jev key not set (TYPESAFE_API_KEY). Showing the local model instead.");
-        return run(source, "local");
+        return run(source, "local", `Jev unavailable (${e.message}). Showing the local model instead.`);
       }
       setError(e.message);
       setPhase("error");
@@ -62,8 +71,15 @@ export function App() {
 
   // First open: analyze the current page. Switching tabs or navigating resets to idle.
   useEffect(() => {
-    run(null, "local");
+    // Opened from "Analyze selection": the panel may mount after the selection was stored.
+    chrome.storage.session.get("selection").then(({ selection }) => {
+      if (selection && Date.now() - selection.at < 5000) {
+        chrome.storage.session.remove("selection");
+        run({ title: "", text: selection.text }, "local");
+      } else run(null, "local");
+    });
     const reset = () => {
+      seq.current++;
       setResult(null);
       setPhase("idle");
     };
@@ -80,7 +96,10 @@ export function App() {
   useEffect(() => {
     const onChange = (changes, area) => {
       const sel = area === "session" && changes.selection?.newValue;
-      if (sel) run({ title: "", text: sel.text }, engine);
+      if (sel) {
+        chrome.storage.session.remove("selection");
+        run({ title: "", text: sel.text }, engine);
+      }
     };
     chrome.storage.onChanged.addListener(onChange);
     return () => chrome.storage.onChanged.removeListener(onChange);
@@ -89,7 +108,16 @@ export function App() {
   // Mirror the result and toggles onto the page.
   useEffect(() => {
     if (phase !== "done" || !tabRef.current) return;
-    toContent(tabRef.current, { type: "apply", result, factsFirst, neutralWording }).catch(() => {});
+    toContent(tabRef.current, { type: "apply", result, factsFirst, neutralWording })
+      .then((r) => {
+        if (!fromPage.current || !r || r.located === r.total) return;
+        setNotice(
+          r.located
+            ? `Found ${r.located} of ${r.total} sentences on the page; highlights cover those.`
+            : "Couldn't find the article text on the page, so nothing is highlighted or blurred.",
+        );
+      })
+      .catch(() => {});
   }, [phase, result, factsFirst, neutralWording]);
 
   const scrollTo = (sentenceId) =>

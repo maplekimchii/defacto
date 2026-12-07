@@ -23,7 +23,7 @@ export async function toContent(tabId, message) {
 export class AnalyzeError extends Error {
   constructor(kind, detail) {
     super(detail || kind);
-    this.kind = kind; // offline | empty | jev-key | server
+    this.kind = kind; // offline | empty | jev | server
   }
 }
 
@@ -41,8 +41,8 @@ export async function analyze({ title, text, engine }) {
   if (res.ok) return res.json();
   const detail = (await res.json().catch(() => ({}))).detail;
   if (res.status === 400) throw new AnalyzeError("empty", detail);
-  if (res.status === 503) throw new AnalyzeError("jev-key", detail);
-  throw new AnalyzeError("server", detail);
+  if (res.status === 503 || res.status === 502) throw new AnalyzeError("jev", detail);
+  throw new AnalyzeError("server", detail || `HTTP ${res.status}`);
 }
 
 export async function health() {

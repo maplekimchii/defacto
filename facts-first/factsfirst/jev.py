@@ -14,6 +14,7 @@ from factsfirst.engines import OPINIONS, Labels
 
 URL = "https://api.typesafe.ai/v1/systemone"
 MODEL = "jev-1.13.0"
+BATCH = 20  # sentences per request (40 questions); the API's question limit is undocumented
 
 BIAS_CRITERIA = {
     "biased": "uses loaded language, partisan framing, dismissive labels or emotional appeals",
@@ -50,7 +51,8 @@ def _prob(answer: dict, key: str) -> float:
     probs = answer.get("probabilities")
     if isinstance(probs, dict) and key in probs:
         return float(probs[key])
-    conf = float(answer.get("confidence") or 0.0)
+    conf = answer.get("confidence")
+    conf = 1.0 if conf is None else float(conf)
     return conf if answer.get("choice") == key else 1.0 - conf
 
 
@@ -67,7 +69,7 @@ def parse_response(resp: dict, n: int) -> list[Labels]:
         opinion_probs = (
             {k: float(probs.get(k, 0.0)) for k in OPINIONS}
             if isinstance(probs, dict)
-            else {k: (float(o.get("confidence") or 0) if k == o["choice"] else 0.0) for k in OPINIONS}
+            else {k: (1.0 if o.get("confidence") is None else float(o["confidence"])) if k == o["choice"] else 0.0 for k in OPINIONS}
         )
         out.append(Labels(biased_prob=_prob(b, "biased"), opinion=o["choice"], opinion_probs=opinion_probs))
     return out
@@ -88,7 +90,12 @@ class JevEngine:
     def classify(self, sentences: list[str]) -> list[Labels]:
         if not sentences:
             return []
-        return parse_response(self.raw(sentences), len(sentences))
+        from concurrent.futures import ThreadPoolExecutor
+
+        batches = [sentences[i : i + BATCH] for i in range(0, len(sentences), BATCH)]
+        with ThreadPoolExecutor(len(batches)) as pool:
+            replies = list(pool.map(self.raw, batches))
+        return [lab for b, r in zip(batches, replies) for lab in parse_response(r, len(b))]
 
     def raw(self, sentences: list[str]) -> dict:
         req = urllib.request.Request(

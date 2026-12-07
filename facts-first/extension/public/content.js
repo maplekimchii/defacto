@@ -109,19 +109,20 @@ if (!window.__factsFirst) {
 
   function apply({ result, factsFirst, neutralWording }) {
     clear();
-    const key = result.sentences.map((s) => s.id + s.text.length).join(",");
-    if (key !== state.resultKey) state.revealed = false;
+    const key = result.sentences.map((s) => `${s.id}:${s.text.length}`).join(",");
+    // A new article, or Facts first switched off, re-arms the blur.
+    if (key !== state.resultKey || !factsFirst) state.revealed = false;
     state.resultKey = key;
 
     const nodes = textNodes();
-    const chunks = nodes.map((n) => n.data);
+    const map = textmap.indexed(nodes.map((n) => n.data));
     const words = [];
     for (const s of result.sentences) {
-      const range = toRange(nodes, textmap.locate(chunks, s.text));
+      const range = toRange(nodes, map.locate(s.text));
       if (!range) continue;
       state.ranges[s.id] = range;
       for (const w of s.loaded) {
-        const wr = toRange(nodes, textmap.locateSpan(chunks, s.text, w.start, w.end));
+        const wr = toRange(nodes, map.locateSpan(s.text, w.start, w.end));
         if (wr) words.push({ range: wr, word: w });
       }
     }
@@ -161,7 +162,13 @@ if (!window.__factsFirst) {
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg.type === "extract") reply(extract());
-    else if (msg.type === "apply") reply(apply(msg));
+    else if (msg.type === "apply") {
+      try {
+        reply(apply(msg));
+      } catch (e) {
+        reply({ error: String(e) });
+      }
+    }
     else if (msg.type === "scrollTo") reply(scrollTo(msg.sentenceId));
     else if (msg.type === "clear") reply(clear());
   });

@@ -38,26 +38,34 @@ var textmap = (() => {
     return { start: origin[from], end: [ec, eo + 1] };
   }
 
-  function locate(chunks, sentence) {
+  // Index the chunks once, then look up many sentences (a page re-index per lookup is slow).
+  function indexed(chunks) {
     const { text, origin } = index(chunks);
-    const needle = normalize(sentence);
-    const at = needle ? text.indexOf(needle) : -1;
-    return at < 0 ? null : span(origin, at, at + needle.length);
+    const find = (sentence) => {
+      const needle = normalize(sentence);
+      return needle ? text.indexOf(needle) : -1;
+    };
+    return {
+      locate(sentence) {
+        const at = find(sentence);
+        return at < 0 ? null : span(origin, at, at + normalize(sentence).length);
+      },
+      // A character range [start, end) of `sentence` (a word), located in the chunks.
+      locateSpan(sentence, start, end) {
+        const at = find(sentence);
+        if (at < 0) return null;
+        const lead = sentence.length - sentence.trimStart().length;
+        const from = at + normalize(sentence.slice(0, start)).length + (start > lead && isSpace(sentence[start - 1]) ? 1 : 0);
+        const len = normalize(sentence.slice(start, end)).length;
+        return len ? span(origin, from, from + len) : null;
+      },
+    };
   }
 
-  // A character range [start, end) of `sentence` (a word), located in the chunks.
-  function locateSpan(chunks, sentence, start, end) {
-    const { text, origin } = index(chunks);
-    const needle = normalize(sentence);
-    const at = needle ? text.indexOf(needle) : -1;
-    if (at < 0) return null;
-    const lead = sentence.length - sentence.trimStart().length;
-    const from = at + normalize(sentence.slice(0, start)).length + (start > lead && isSpace(sentence[start - 1]) ? 1 : 0);
-    const len = normalize(sentence.slice(start, end)).length;
-    return len ? span(origin, from, from + len) : null;
-  }
+  const locate = (chunks, sentence) => indexed(chunks).locate(sentence);
+  const locateSpan = (chunks, sentence, start, end) => indexed(chunks).locateSpan(sentence, start, end);
 
-  return { locate, locateSpan, normalize };
+  return { indexed, locate, locateSpan, normalize };
 })();
 
 if (typeof module !== "undefined") module.exports = textmap;

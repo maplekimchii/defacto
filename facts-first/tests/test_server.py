@@ -79,3 +79,13 @@ def test_line_breaks_end_sentences():
 
     text = "Council fight over budget\nThe mayor slammed the plan. It passed.\n\nSmall caption"
     assert split_sentences(text) == ["Council fight over budget", "The mayor slammed the plan.", "It passed.", "Small caption"]
+
+
+def test_llm_failure_keeps_classifier_result(client, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("529 overloaded")
+
+    monkeypatch.setattr(server, "rewrite", boom)
+    r = client.post("/analyze", json={"title": "T", "text": "The senator slammed the reckless bill. It passed.", "engine": "local"})
+    assert r.status_code == 200
+    assert r.json()["claims"] is None

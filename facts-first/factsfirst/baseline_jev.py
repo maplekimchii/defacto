@@ -16,10 +16,9 @@ import time
 from pathlib import Path
 
 from factsfirst.engines import NEWSCHECKER_DIR, OPINIONS
-from factsfirst.jev import MODEL, JevEngine, parse_response
+from factsfirst.jev import BATCH, MODEL, JevEngine, parse_response
 
 RESULTS = Path(__file__).resolve().parent.parent / "results"
-BATCH = 20  # sentences per request (40 questions)
 
 
 def metrics(y_true: list[int], y_pred: list[int], names: list[str]) -> dict:

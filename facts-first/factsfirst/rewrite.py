@@ -108,7 +108,7 @@ def rewrite(title: str, sentences: list[str], labels: list[Labels], loaded: dict
         return None
     import anthropic
 
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(timeout=30, max_retries=1)
     resp = client.beta.messages.create(
         model=MODEL,
         max_tokens=16000,
