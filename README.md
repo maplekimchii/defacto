@@ -28,7 +28,6 @@ override with `NEWSCHECKER_DIR`.
 
 ```bash
 # server (port 8000; first call loads models, ~7 s)
-cd facts-first
 export ANTHROPIC_API_KEY=...     # optional: claims, neutral headline and wording
 export TYPESAFE_API_KEY=...      # optional: Jev engine
 uv run uvicorn factsfirst.server:app --port 8000

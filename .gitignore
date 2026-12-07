@@ -1,5 +1,6 @@
 .venv/
 __pycache__/
 .DS_Store
-facts-first/results/raw/
+results/raw/
 *.egg-info/
+.pytest_cache/

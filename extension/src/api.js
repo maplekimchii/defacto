@@ -2,7 +2,7 @@
 // so its fetch to localhost uses the extension's host permission, not the news page's CSP.
 
 export const SERVER = "http://localhost:8000";
-export const START_COMMAND = "cd facts-first && uv run uvicorn factsfirst.server:app --port 8000";
+export const START_COMMAND = "uv run uvicorn factsfirst.server:app --port 8000";
 const CONTENT_FILES = ["vendor/Readability.js", "textmap.js", "content.js"];
 
 export async function activeTab() {

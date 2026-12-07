@@ -4,13 +4,13 @@
 
 **Goal:** A Chrome extension plus a local FastAPI server that shows a news article's factual claims first, marks opinion and loaded words on the page, and can swap the newsChecker classifier for Jev.
 
-**Architecture:** Everything lives in `hackathon/facts-first/` (branch `facts-first` of the hackathon repo). The server (`factsfirst/server.py`, its own uv project) splits an article into sentences, labels each with an engine (local newsChecker models or Jev), explains the most biased sentences with SHAP, and, when an LLM key is set, asks the LLM for a neutral headline, claims and neutral words. The extension (`extension/`, plain JavaScript, no build step) extracts the article with Readability, calls the server from its service worker, draws the side panel, and highlights or rewrites words on the live page.
+**Architecture:** Everything lives at the root of the hackathon repo, branch `facts-first` (moved up from `facts-first/` once #17 was locked in, 2026-12-07). The server (`factsfirst/server.py`, its own uv project) splits an article into sentences, labels each with an engine (local newsChecker models or Jev), explains the most biased sentences with SHAP, and, when an LLM key is set, asks the LLM for a neutral headline, claims and neutral words. The extension (`extension/`, plain JavaScript, no build step) extracts the article with Readability, calls the server from its service worker, draws the side panel, and highlights or rewrites words on the live page.
 
 **Tech Stack:** Python 3.11, FastAPI, uvicorn, transformers, shap, nltk, anthropic SDK; Chrome Manifest V3, Mozilla Readability, CSS Custom Highlight API; pytest, `node --test`.
 
-**Spec:** `facts-first/docs/specs/2026-12-07-facts-first-design.md`
+**Spec:** `docs/specs/2026-12-07-facts-first-design.md`
 
-**Layout:** `facts-first/pyproject.toml` (uv project, package `factsfirst`), `facts-first/factsfirst/*.py`, `facts-first/tests/`, `facts-first/extension/`. Paths below are relative to `facts-first/` except in Task 1. newsChecker (`~/Documents/Dev/news-checker/newsChecker`) is changed only by Task 1: its trained models are read from disk, and its `src.data.load_splits` is imported only by the Jev evaluation (via `NEWSCHECKER_DIR`).
+**Layout:** `pyproject.toml` (uv project, package `factsfirst`), `factsfirst/*.py`, `tests/`, `extension/`. Paths below are relative to the repo root except in Task 1. newsChecker (`~/Documents/Dev/news-checker/newsChecker`) is changed only by Task 1: its trained models are read from disk, and its `src.data.load_splits` is imported only by the Jev evaluation (via `NEWSCHECKER_DIR`).
 
 ## Global Constraints
 
@@ -73,7 +73,7 @@ Strip a leading "The ", then map case-insensitively to one canonical spelling (k
 Run: `.venv/bin/pytest -q && .venv/bin/python -m src.data --build --skip-mbic && grep -c -i federalist data/processed/splits_meta.json`
 Expected: tests pass; the outlet list in `splits_meta.json` has one Federalist, one Daily Beast and one HuffPost entry.
 
-- [ ] **Step 5: Add `protobuf` to newsChecker's `requirements.txt` and commit there. Then create `facts-first/pyproject.toml` (uv project `factsfirst`; deps torch, transformers==4.46.3, sentencepiece, protobuf, shap, nltk, fastapi, uvicorn, anthropic; dev pytest, httpx), `uv sync`, and commit in the hackathon repo.**
+- [ ] **Step 5: Add `protobuf` to newsChecker's `requirements.txt` and commit there. Then create `pyproject.toml` (uv project `factsfirst`; deps torch, transformers==4.46.3, sentencepiece, protobuf, shap, nltk, fastapi, uvicorn, anthropic; dev pytest, httpx), `uv sync`, and commit in the hackathon repo.**
 
 ```bash
 git add src/data.py tests/test_data.py requirements.txt
