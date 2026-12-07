@@ -72,3 +72,10 @@ def test_disagreements():
     sents = [{"id": 0, "biased_prob": 0.9}, {"id": 1, "biased_prob": 0.2}]
     assert disagreements(sents, [{"text": "x", "source_ids": [0, 1]}]) == [0]
     assert disagreements(sents, None) == []
+
+
+def test_line_breaks_end_sentences():
+    from factsfirst.server import split_sentences
+
+    text = "Council fight over budget\nThe mayor slammed the plan. It passed.\n\nSmall caption"
+    assert split_sentences(text) == ["Council fight over budget", "The mayor slammed the plan.", "It passed.", "Small caption"]

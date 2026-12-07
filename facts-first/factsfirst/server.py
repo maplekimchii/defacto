@@ -53,7 +53,9 @@ class AnalyzeRequest(BaseModel):
 
 
 def split_sentences(text: str) -> list[str]:
-    return [s.strip() for s in nltk.sent_tokenize(" ".join(text.split())) if len(s.strip()) > 1]
+    # Line breaks end sentences: headlines and captions have no final period.
+    blocks = (" ".join(line.split()) for line in text.splitlines())
+    return [s.strip() for b in blocks for s in nltk.sent_tokenize(b) if len(s.strip()) > 1]
 
 
 def disagreements(sentences: list[dict], claims: list[dict] | None) -> list[int]:
