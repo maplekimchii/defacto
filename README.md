@@ -15,7 +15,8 @@ is a switchable second engine, and the evaluation baseline (`RESULTS.md`).
 
 - `factsfirst/`: FastAPI server. `engines.py` (local classifiers), `highlight.py` (SHAP
   loaded words), `rewrite.py` (Claude), `jev.py` (Jev), `server.py` (`/health`, `/analyze`),
-  `baseline_jev.py` (Jev on BABE's test split).
+  `biases.py` (bias types Claude tags and Jev judges by), `baseline.py` (Jev or Claude on BABE's
+  test split, with the bias-type A/B).
 - `extension/`: MV3 extension. Side panel in React + Astryx (`src/`); content script,
   text mapping and Readability in `public/`.
 - `docs/`: design spec and plan. `RESULTS.md`: scores.
@@ -49,7 +50,8 @@ with a notice.
 ```bash
 uv run pytest                       # server
 cd extension && npm test            # text mapping
-TYPESAFE_API_KEY=... uv run python -m factsfirst.baseline_jev   # Jev vs BABE test split
+TYPESAFE_API_KEY=... uv run python -m factsfirst.baseline --engine jev --criteria types    # or plain
+ANTHROPIC_API_KEY=... uv run python -m factsfirst.baseline --engine claude --criteria types
 ```
 
 ## Limits

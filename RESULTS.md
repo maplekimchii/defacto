@@ -3,22 +3,30 @@
 BABE test split from newsChecker (`data/processed/test.parquet`, seed 42).
 Binary: 312 sentences. Opinion: 263 (49 rows labelled `unknown` dropped).
 
-| Task | Metric | Local (DeBERTa-v3-base) | Jev (`jev-1.13.0`) |
-|---|---|---|---|
-| Biased vs non-biased | macro F1 | **0.857** | pending key |
-| | biased F1 | 0.873 | pending key |
-| | accuracy | 0.859 | pending key |
-| Factual / somewhat / opinionated | macro F1 | **0.757** | pending key |
-| | F1 factual / somewhat / opinionated | 0.860 / 0.628 / 0.781 | pending key |
-| | accuracy | 0.776 | pending key |
+| Task | Metric | Local (DeBERTa-v3-base) | Jev, plain | Jev, bias types | Claude, plain | Claude, bias types |
+|---|---|---|---|---|---|---|
+| Biased vs non-biased | macro F1 | **0.857** | pending key | pending key | pending key | pending key |
+| | biased F1 | 0.873 | | | | |
+| | accuracy | 0.859 | | | | |
+| Factual / somewhat / opinionated | macro F1 | **0.757** | pending key | pending key | n/a | n/a |
+| | F1 factual / somewhat / opinionated | 0.860 / 0.628 / 0.781 | | | | |
+| | accuracy | 0.776 | | | | |
+
+"plain" defines bias in one line (loaded language, partisan framing, dismissive labels,
+emotional appeals). "bias types" defines it with the six types in `factsfirst/biases.py`
+(loaded wording, sensationalism, opinion as fact, unsupported claim, name-calling, mind
+reading). BABE's labels are mostly about word choice, so a detector that also catches
+framing can score lower here while catching real bias; read this table with the demo
+articles, not instead of them.
 
 Local binary model: `models/exp1_binary` (matches newsChecker's
 `results/binary_exp1_binary_1796669075.json`). Local opinion model:
 `models/exp2_opinion/checkpoint-393` (epoch 3; full training ran out of memory on MPS).
 Threshold for "biased": probability ≥ 0.5.
 
-To fill the Jev column: `TYPESAFE_API_KEY=... uv run python -m factsfirst.baseline_jev`
-(writes `results/baseline_jev_<timestamp>.json`; raw replies cached in `results/raw/`).
+To fill the columns: `uv run python -m factsfirst.baseline --engine jev|claude --criteria plain|types`
+with `TYPESAFE_API_KEY` or `ANTHROPIC_API_KEY` set (writes `results/baseline_<engine>_<criteria>_<timestamp>.json`;
+raw replies cached in `results/raw/`).
 
 ## Outlet holdout (does the binary model learn outlets instead of bias?)
 

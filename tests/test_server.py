@@ -96,3 +96,17 @@ def test_news_titles_do_not_end_sentences():
 
     text = "Rep. Smith and Gov. Lee agreed with Sen. Warren, D-Mass. Lt. Gov. Ray and Atty. Gen. Bo did not."
     assert split_sentences(text) == ["Rep. Smith and Gov. Lee agreed with Sen. Warren, D-Mass.", "Lt. Gov. Ray and Atty. Gen. Bo did not."]
+
+
+def test_ai_bias_tags_and_ai_only_sentences(client, monkeypatch):
+    from factsfirst.rewrite import Rewrite
+
+    text = "The senator slammed the reckless bill. Critics secretly want the bill to fail."
+    monkeypatch.setattr(
+        server, "rewrite",
+        lambda *a: Rewrite("H", [], {}, {1: [{"type": "mind_reading", "quote": "secretly want"}]}),
+    )
+    body = client.post("/analyze", json={"title": "T", "text": text, "engine": "local"}).json()
+    assert body["sentences"][1]["bias"] == [{"type": "mind_reading", "label": "Mind reading", "quote": "secretly want"}]
+    assert body["sentences"][0]["bias"] == []
+    assert body["ai_only"] == [1]

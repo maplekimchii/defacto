@@ -56,3 +56,12 @@ def test_classify_batches_requests(monkeypatch):
     out = JevEngine("k").classify([f"s{i}" for i in range(45)])
     assert len(out) == 45
     assert sorted(seen) == [5, 20, 20]
+
+
+def test_types_criteria_describe_each_bias_type():
+    from factsfirst.biases import BIAS_TYPES
+
+    biased = build_request(["A."], criteria="types")["questions"]["b0"]["criteria"]["biased"]
+    assert all(label in biased for label, _ in BIAS_TYPES.values())
+    plain = build_request(["A."], criteria="plain")["questions"]["b0"]["criteria"]["biased"]
+    assert "Mind reading" not in plain

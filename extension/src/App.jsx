@@ -1,3 +1,4 @@
+import { Badge } from "@astryxdesign/core/Badge";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
@@ -271,6 +272,7 @@ function Loading() {
 
 function Result({ result, hasLlm, onScroll }) {
   const { headline, sentences, claims, disagreements } = result;
+  const aiOnly = result.ai_only || [];
   const byId = Object.fromEntries(sentences.map((s) => [s.id, s]));
   const loaded = sentences
     .filter((s) => s.loaded.length)
@@ -336,7 +338,7 @@ function Result({ result, hasLlm, onScroll }) {
         </VStack>
       </Section>
 
-      <Section dividers={disagreements.length ? ["bottom"] : undefined}>
+      <Section dividers={disagreements.length || aiOnly.length ? ["bottom"] : undefined}>
         <VStack gap={3}>
           <VStack gap={1}>
             <Heading level={3}>Loaded sentences</Heading>
@@ -349,6 +351,7 @@ function Result({ result, hasLlm, onScroll }) {
                   key={s.id}
                   align="first-line"
                   label={<LoadedSentence sentence={s} />}
+                  description={s.bias?.length ? <BiasTags bias={s.bias} /> : undefined}
                   endContent={<Text type="label" color="secondary" hasTabularNumbers>{`${Math.round(s.biased_prob * 100)}%`}</Text>}
                   onClick={() => onScroll(s.id)}
                 />
@@ -359,6 +362,30 @@ function Result({ result, hasLlm, onScroll }) {
           )}
         </VStack>
       </Section>
+
+      {aiOnly.length > 0 && (
+        <Section dividers={disagreements.length ? ["bottom"] : undefined}>
+          <VStack gap={3}>
+            <VStack gap={1}>
+              <Heading level={3}>Bias the model missed</Heading>
+              <Text type="supporting" color="secondary">
+                The AI found framing in these sentences that the bias model scored as neutral.
+              </Text>
+            </VStack>
+            <List hasDividers>
+              {aiOnly.map((id) => (
+                <ListItem
+                  key={id}
+                  align="first-line"
+                  label={<Text>{byId[id].text}</Text>}
+                  description={<BiasTags bias={byId[id].bias} />}
+                  onClick={() => onScroll(id)}
+                />
+              ))}
+            </List>
+          </VStack>
+        </Section>
+      )}
 
       {disagreements.length > 0 && (
         <Section>
@@ -383,6 +410,20 @@ function Result({ result, hasLlm, onScroll }) {
           {`${OPINION_LABEL.factual}/${OPINION_LABEL.opinionated} labels: ${result.engine === "jev" ? "Jev (TypeSafe)" : "newsChecker models"} · ${result.seconds}s`}
         </Text>
       </Section>
+    </VStack>
+  );
+}
+
+// The AI's bias types for a sentence, each with the words it rests on.
+function BiasTags({ bias }) {
+  return (
+    <VStack gap={1}>
+      {bias.map((b, i) => (
+        <HStack key={i} gap={2} vAlign="center" wrap="wrap">
+          <Badge variant="orange" label={b.label} />
+          <Text type="supporting" color="secondary">{`“${b.quote}”`}</Text>
+        </HStack>
+      ))}
     </VStack>
   );
 }

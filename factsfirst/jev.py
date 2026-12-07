@@ -10,16 +10,19 @@ import os
 import urllib.error
 import urllib.request
 
+from factsfirst.biases import BIAS_TYPES
 from factsfirst.engines import OPINIONS, Labels
 
 URL = "https://api.typesafe.ai/v1/systemone"
 MODEL = "jev-1.13.0"
 BATCH = 20  # sentences per request (40 questions); the API's question limit is undocumented
 
-BIAS_CRITERIA = {
-    "biased": "uses loaded language, partisan framing, dismissive labels or emotional appeals",
-    "non-biased": "states information neutrally",
-}
+PLAIN_BIASED = "uses loaded language, partisan framing, dismissive labels or emotional appeals"
+TYPES_BIASED = "shows any of these: " + "; ".join(f"{label} ({d})" for label, d in BIAS_TYPES.values())
+
+
+def bias_criteria(criteria: str = "types") -> dict:
+    return {"biased": TYPES_BIASED if criteria == "types" else PLAIN_BIASED, "non-biased": "states information neutrally"}
 OPINION_CRITERIA = {
     "factual": "reports verifiable facts only",
     "somewhat": "mixes facts with some opinion or framing",
@@ -31,13 +34,13 @@ class JevError(Exception):
     pass
 
 
-def build_request(sentences: list[str]) -> dict:
+def build_request(sentences: list[str], criteria: str = "types") -> dict:
     questions = {}
     for i, s in enumerate(sentences):
         questions[f"b{i}"] = {
             "type": "choice",
             "instructions": f"Is this news sentence biased or neutral? Sentence: {s}",
-            "criteria": BIAS_CRITERIA,
+            "criteria": bias_criteria(criteria),
         }
         questions[f"o{i}"] = {
             "type": "choice",
@@ -78,10 +81,10 @@ def parse_response(resp: dict, n: int) -> list[Labels]:
 class JevEngine:
     name = "jev"
 
-    def __init__(self, key: str | None, timeout: int = 60):
+    def __init__(self, key: str | None, timeout: int = 60, criteria: str = "types"):
         if not key:
             raise JevError("TYPESAFE_API_KEY not set")
-        self.key, self.timeout = key, timeout
+        self.key, self.timeout, self.criteria = key, timeout, criteria
 
     @classmethod
     def from_env(cls) -> JevEngine:
@@ -100,7 +103,7 @@ class JevEngine:
     def raw(self, sentences: list[str]) -> dict:
         req = urllib.request.Request(
             URL,
-            data=json.dumps(build_request(sentences)).encode(),
+            data=json.dumps(build_request(sentences, self.criteria)).encode(),
             method="POST",
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
         )

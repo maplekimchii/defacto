@@ -7,6 +7,7 @@ import json
 import os
 from dataclasses import dataclass, field
 
+from factsfirst.biases import BIAS_TYPES, describe
 from factsfirst.engines import Labels
 from factsfirst.highlight import LoadedWord
 
@@ -23,13 +24,32 @@ SYSTEM = (
     "outside knowledge and do not judge whether they are true. Skip opinions, predictions and quotes "
     "of opinion.\n"
     "- neutral: for every loaded word given, one neutral replacement that fits the sentence "
-    "grammatically (same tense and number). Use the exact word as given."
+    "grammatically (same tense and number). Use the exact word as given.\n"
+    "- bias: each sentence that shows one of these bias types, judged on its own wording "
+    "(not on the classifier labels). Give the type and the exact words from the sentence that "
+    "show it. A sentence can have more than one type. Leave neutral sentences out; most news "
+    "sentences are neutral, so an empty list is normal. Quoting someone's opinion with "
+    "attribution is not bias by the writer.\n" + describe()
 )
+
+BIAS_ITEMS = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["sentence_id", "type", "quote"],
+        "properties": {
+            "sentence_id": {"type": "integer"},
+            "type": {"type": "string", "enum": list(BIAS_TYPES)},
+            "quote": {"type": "string"},
+        },
+    },
+}
 
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["headline", "claims", "neutral"],
+    "required": ["headline", "claims", "neutral", "bias"],
     "properties": {
         "headline": {"type": "string"},
         "claims": {
@@ -44,6 +64,7 @@ SCHEMA = {
                 },
             },
         },
+        "bias": BIAS_ITEMS,
         "neutral": {
             "type": "array",
             "items": {
@@ -66,6 +87,7 @@ class Rewrite:
     headline: str
     claims: list[dict] = field(default_factory=list)
     neutral: dict[int, dict[str, str]] = field(default_factory=dict)
+    bias: dict[int, list[dict]] = field(default_factory=dict)  # sentence id -> [{type, quote}]
 
 
 def build_messages(title: str, sentences: list[str], labels: list[Labels], loaded: dict[int, list[LoadedWord]]) -> list[dict]:
@@ -78,11 +100,31 @@ def build_messages(title: str, sentences: list[str], labels: list[Labels], loade
     return [{"role": "user", "content": "\n".join(lines)}]
 
 
-def parse_rewrite(raw: str, n_sentences: int) -> Rewrite:
+def parse_bias(items: list[dict], sentences: list[str]) -> dict[int, list[dict]]:
+    """Keep tags with a known type whose quote really is in the sentence (case-insensitive);
+    the quote is returned as the sentence spells it."""
+    out: dict[int, list[dict]] = {}
+    for b in items:
+        i = b.get("sentence_id", -1)
+        if not (0 <= i < len(sentences)) or b.get("type") not in BIAS_TYPES:
+            continue
+        at = sentences[i].lower().find(b.get("quote", "").lower().strip())
+        if at < 0 or not b["quote"].strip():
+            continue
+        out.setdefault(i, []).append({"type": b["type"], "quote": sentences[i][at : at + len(b["quote"].strip())]})
+    return out
+
+
+def _json(raw: str) -> dict:
     text = raw.strip()
     if text.startswith("```"):
         text = text.strip("`").removeprefix("json").strip()
-    obj = json.loads(text)
+    return json.loads(text)
+
+
+def parse_rewrite(raw: str, sentences: list[str]) -> Rewrite:
+    n_sentences = len(sentences)
+    obj = _json(raw)
     claims = [
         {"text": c["text"], "source_ids": [i for i in c.get("source_ids", []) if 0 <= i < n_sentences]}
         for c in obj.get("claims", [])
@@ -95,6 +137,7 @@ def parse_rewrite(raw: str, n_sentences: int) -> Rewrite:
         headline=obj.get("headline", ""),
         claims=[c for c in claims if c["source_ids"]],
         neutral=neutral,
+        bias=parse_bias(obj.get("bias", []), sentences),
     )
 
 
@@ -106,19 +149,47 @@ def rewrite(title: str, sentences: list[str], labels: list[Labels], loaded: dict
     """None when no key is set or Claude declines; the panel then shows labels only."""
     if not has_key():
         return None
+    text = _call(SYSTEM, build_messages(title, sentences, labels, loaded), SCHEMA)
+    return None if text is None else parse_rewrite(text, sentences)
+
+
+def _call(system: str, messages: list[dict], schema: dict) -> str | None:
+    """Structured-output call; None when Claude refuses."""
     import anthropic
 
     client = anthropic.Anthropic(timeout=30, max_retries=1)
     resp = client.beta.messages.create(
         model=MODEL,
         max_tokens=16000,
-        system=SYSTEM,
-        messages=build_messages(title, sentences, labels, loaded),
-        output_config={"effort": "low", "format": {"type": "json_schema", "schema": SCHEMA}},
+        system=system,
+        messages=messages,
+        output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
     )
     if resp.stop_reason == "refusal":
         return None
-    text = next((b.text for b in resp.content if b.type == "text"), "")
-    return parse_rewrite(text, len(sentences))
+    return next((b.text for b in resp.content if b.type == "text"), "")
+
+
+# Claude as a bias detector on its own (no classifier labels), for the BABE comparison.
+DETECT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["bias"], "properties": {"bias": BIAS_ITEMS}}
+
+
+def detect_system(criteria: str) -> str:
+    base = (
+        "You check news sentences for bias by the writer. You receive numbered, unrelated "
+        "sentences. Return in `bias` each biased sentence with the exact words that show it. "
+        "Leave neutral sentences out. Quoting someone's opinion with attribution is not bias by "
+        "the writer."
+    )
+    if criteria == "types":
+        return base + " A sentence is biased when it shows one of these, given as `type`:\n" + describe()
+    return base + " A sentence is biased when it uses loaded language, partisan framing, dismissive labels or emotional appeals. Use type loaded_wording."
+
+
+def detect(sentences: list[str], criteria: str = "types") -> dict[int, list[dict]]:
+    """Sentence id -> bias tags. Raises if no key is set (callers check has_key)."""
+    msg = "\n".join(f"[{i}] {s}" for i, s in enumerate(sentences))
+    text = _call(detect_system(criteria), [{"role": "user", "content": msg}], DETECT_SCHEMA)
+    return {} if text is None else parse_bias(_json(text).get("bias", []), sentences)

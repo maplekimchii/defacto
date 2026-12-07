@@ -17,6 +17,7 @@ import nltk
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from factsfirst.biases import BIAS_TYPES
 from factsfirst.jev import JevEngine, JevError
 from factsfirst.rewrite import has_key, rewrite
 
@@ -126,6 +127,7 @@ def analyze(req: AnalyzeRequest) -> dict:
             "opinion": labels[i].opinion,
             "opinion_probs": {k: round(v, 4) for k, v in labels[i].opinion_probs.items()},
             "loaded": [asdict(w) for w in loaded.get(i, [])],
+            "bias": [{**b, "label": BIAS_TYPES[b["type"]][0]} for b in (rw.bias.get(i, []) if rw else [])],
         }
         for i, s in enumerate(sentences)
     ]
@@ -137,5 +139,7 @@ def analyze(req: AnalyzeRequest) -> dict:
         "sentences": out_sentences,
         "claims": claims,
         "disagreements": disagreements(out_sentences, claims),
+        # Bias the AI found that the classifier did not flag (framing without loaded words).
+        "ai_only": [s["id"] for s in out_sentences if s["bias"] and s["biased_prob"] < FLAG],
         "seconds": round(time.time() - t0, 2),
     }

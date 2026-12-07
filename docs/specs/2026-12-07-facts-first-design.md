@@ -39,7 +39,7 @@ Left/right political direction. Checking whether claims are true. Getting text p
 - Opinion model (factual / somewhat / opinionated): training ran out of GPU memory after epoch 3, so `models/exp2_opinion/checkpoint-393` is used. Test macro F1 0.757 (263 sentences; F1 factual 0.860, somewhat 0.628, opinionated 0.781).
 - newsChecker branch `hackathon/facts-first`: outlet names merged (`normalize_outlet`), `protobuf` pinned.
 - Outlet holdout ablation (9 outlets with at least 50 sentences): held-out macro F1 0.796 against 0.869 in distribution, mean gap 0.074; significant (p < 0.05) for 5 of 9 outlets; largest for Reuters (0.135). Table in `RESULTS.md`.
-- Jev baseline: script ready (`factsfirst.baseline_jev`), not run; needs `TYPESAFE_API_KEY`. Claude rewrite: built, not run live; needs `ANTHROPIC_API_KEY`.
+- Bias types (`factsfirst/biases.py`, six types one article can show): Claude tags each biased sentence with a type and the words behind it; Jev uses the list as its definition of "biased". `factsfirst.baseline` scores Jev or Claude on BABE with the one-line definition or the list (A/B); not run, needs keys. Claude rewrite: built, not run live; needs `ANTHROPIC_API_KEY`.
 - Server: 30-sentence article in 4.3 s warm with the local engine, no LLM.
 - Extension: side panel, page highlights, neutral wording and Facts first blur work in headless Chromium on a test page; not yet checked in real Chrome on real articles.
 - Scores in `RESULTS.md`.
