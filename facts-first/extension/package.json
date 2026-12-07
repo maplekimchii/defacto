@@ -1,0 +1,25 @@
+{
+  "name": "facts-first-extension",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "test": "node --test public/textmap.test.cjs"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.20",
+    "@astryxdesign/theme-gothic": "^0.7.20",
+    "@astryxdesign/theme-neutral": "^0.7.20",
+    "@mozilla/readability": "^0.6.0",
+    "@stylexjs/stylex": "^0.19.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.20",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.1"
+  }
+}

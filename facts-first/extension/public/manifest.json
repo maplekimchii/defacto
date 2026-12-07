@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Facts First",
+  "version": "0.1.0",
+  "description": "See a news article's claims before its framing.",
+  "action": { "default_title": "Facts First" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel", "activeTab", "scripting", "contextMenus", "storage", "tabs"],
+  "host_permissions": ["http://localhost:8000/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["vendor/Readability.js", "textmap.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
