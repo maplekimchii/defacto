@@ -1,0 +1,120 @@
+"""Facts First analyze server.
+
+    uv run uvicorn factsfirst.server:app --port 8000
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from typing import Literal
+
+import nltk
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+
+from factsfirst.jev import JevEngine, JevError
+from factsfirst.rewrite import has_key, rewrite
+
+MAX_SENTENCES = 150
+SHAP_SENTENCES = 5  # most biased flagged sentences explained per article
+FLAG = 0.5
+
+
+def _ensure_punkt() -> None:
+    try:
+        nltk.data.find("tokenizers/punkt_tab")
+    except LookupError:
+        nltk.download("punkt_tab", quiet=True)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    _ensure_punkt()
+    if not hasattr(app.state, "local"):  # tests inject stubs first
+        from factsfirst.engines import LocalEngine
+        from factsfirst.highlight import Highlighter
+
+        app.state.local = LocalEngine.from_env()
+        app.state.highlighter = Highlighter.from_env()
+        app.state.local.classify(["Warm-up sentence."])
+    yield
+
+
+app = FastAPI(title="Facts First", lifespan=lifespan)
+
+
+class AnalyzeRequest(BaseModel):
+    title: str = ""
+    text: str
+    engine: Literal["local", "jev"] = "local"
+
+
+def split_sentences(text: str) -> list[str]:
+    return [s.strip() for s in nltk.sent_tokenize(" ".join(text.split())) if len(s.strip()) > 1]
+
+
+def disagreements(sentences: list[dict], claims: list[dict] | None) -> list[int]:
+    if not claims:
+        return []
+    used = {i for c in claims for i in c["source_ids"]}
+    return sorted(s["id"] for s in sentences if s["biased_prob"] >= FLAG and s["id"] in used)
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"ok": True, "llm": has_key(), "jev": bool(os.environ.get("TYPESAFE_API_KEY"))}
+
+
+@app.post("/analyze")
+def analyze(req: AnalyzeRequest) -> dict:
+    t0 = time.time()
+    sentences = split_sentences(req.text)
+    if not sentences:
+        raise HTTPException(400, "no sentences")
+    truncated = len(sentences) > MAX_SENTENCES
+    sentences = sentences[:MAX_SENTENCES]
+
+    if req.engine == "jev":
+        try:
+            labels = JevEngine.from_env().classify(sentences)
+        except JevError as e:
+            code = 503 if "not set" in str(e) else 502
+            raise HTTPException(code, str(e)) from e
+    else:
+        labels = app.state.local.classify(sentences)
+
+    flagged = sorted(
+        (i for i, lab in enumerate(labels) if lab.biased_prob >= FLAG),
+        key=lambda i: -labels[i].biased_prob,
+    )[:SHAP_SENTENCES]
+    loaded = {i: app.state.highlighter.loaded_words(sentences[i]) for i in flagged}
+
+    rw = rewrite(req.title, sentences, labels, loaded)
+    for i, words in loaded.items():
+        for w in words:
+            w.neutral = (rw.neutral.get(i, {}).get(w.word) if rw else None)
+
+    out_sentences = [
+        {
+            "id": i,
+            "text": s,
+            "biased_prob": round(labels[i].biased_prob, 4),
+            "opinion": labels[i].opinion,
+            "opinion_probs": {k: round(v, 4) for k, v in labels[i].opinion_probs.items()},
+            "loaded": [asdict(w) for w in loaded.get(i, [])],
+        }
+        for i, s in enumerate(sentences)
+    ]
+    claims = rw.claims if rw else None
+    return {
+        "engine": req.engine,
+        "truncated": truncated,
+        "headline": {"original": req.title, "neutral": rw.headline if rw else None},
+        "sentences": out_sentences,
+        "claims": claims,
+        "disagreements": disagreements(out_sentences, claims),
+        "seconds": round(time.time() - t0, 2),
+    }

@@ -1,0 +1,74 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from factsfirst import server
+from factsfirst.engines import Labels
+from factsfirst.highlight import LoadedWord
+from factsfirst.server import disagreements
+
+
+class StubEngine:
+    def classify(self, sentences):
+        return [Labels(0.9 if "reckless" in s else 0.1, "opinionated" if "reckless" in s else "factual") for s in sentences]
+
+
+class StubHighlighter:
+    def loaded_words(self, text, top_k=3):
+        i = text.find("reckless")
+        return [LoadedWord("reckless", i, i + 8, 0.4)] if i >= 0 else []
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    server.app.state.local = StubEngine()
+    server.app.state.highlighter = StubHighlighter()
+    with TestClient(server.app) as c:
+        yield c
+
+
+def test_analyze_returns_labelled_sentences(client):
+    r = client.post("/analyze", json={"title": "T", "text": "One fact here. A reckless claim.", "engine": "local"})
+    body = r.json()
+    assert r.status_code == 200 and len(body["sentences"]) == 2
+    assert body["claims"] is None and body["headline"]["neutral"] is None
+    assert body["sentences"][1]["loaded"][0]["word"] == "reckless"
+    assert body["sentences"][0]["loaded"] == []
+
+
+def test_analyze_rejects_empty_text(client):
+    r = client.post("/analyze", json={"title": "T", "text": "   ", "engine": "local"})
+    assert r.status_code == 400 and r.json()["detail"] == "no sentences"
+
+
+def test_analyze_truncates_long_articles(client):
+    text = " ".join(f"Sentence number {i} is here." for i in range(200))
+    body = client.post("/analyze", json={"title": "T", "text": text, "engine": "local"}).json()
+    assert len(body["sentences"]) == 150 and body["truncated"] is True
+
+
+def test_jev_without_key_is_503(client, monkeypatch):
+    monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
+    r = client.post("/analyze", json={"title": "T", "text": "A thing. B thing.", "engine": "jev"})
+    assert r.status_code == 503
+
+
+def test_rewrite_neutral_words_merge_into_loaded(client, monkeypatch):
+    from factsfirst.rewrite import Rewrite
+
+    monkeypatch.setattr(server, "rewrite", lambda *a: Rewrite("Neutral T", [{"text": "c", "source_ids": [1]}], {1: {"reckless": "risky"}}))
+    body = client.post("/analyze", json={"title": "T", "text": "One fact here. A reckless claim.", "engine": "local"}).json()
+    assert body["headline"]["neutral"] == "Neutral T"
+    assert body["sentences"][1]["loaded"][0]["neutral"] == "risky"
+    assert body["disagreements"] == [1]
+
+
+def test_health(client):
+    assert client.get("/health").json()["ok"] is True
+
+
+def test_disagreements():
+    sents = [{"id": 0, "biased_prob": 0.9}, {"id": 1, "biased_prob": 0.2}]
+    assert disagreements(sents, [{"text": "x", "source_ids": [0, 1]}]) == [0]
+    assert disagreements(sents, None) == []
