@@ -19,9 +19,11 @@ from pydantic import BaseModel
 
 from factsfirst.biases import BIAS_TYPES
 from factsfirst.jev import JevEngine, JevError
+from factsfirst.quotes import inside, quote_spans, quoted_share
 from factsfirst.rewrite import has_key, rewrite
 
 MAX_SENTENCES = 150
+MOSTLY_QUOTE = 0.6  # share of a sentence inside quotes above which it is the speaker's, not the writer's
 SHAP_SENTENCES = 5  # most biased flagged sentences explained per article
 FLAG = 0.5
 
@@ -104,11 +106,17 @@ def analyze(req: AnalyzeRequest) -> dict:
     else:
         labels = app.state.local.classify(sentences)
 
+    spans = [quote_spans(s) for s in sentences]
+    share = [quoted_share(s, sp) for s, sp in zip(sentences, spans)]
+    # Explain the writer's own sentences first; mostly-quote sentences only if budget remains.
     flagged = sorted(
         (i for i, lab in enumerate(labels) if lab.biased_prob >= FLAG),
-        key=lambda i: -labels[i].biased_prob,
+        key=lambda i: (share[i] >= MOSTLY_QUOTE, -labels[i].biased_prob),
     )[:SHAP_SENTENCES]
     loaded = {i: app.state.highlighter.loaded_words(sentences[i]) for i in flagged}
+    for i, words in loaded.items():
+        for w in words:
+            w.quoted = inside(spans[i], w.start, w.end)
 
     try:
         rw = rewrite(req.title, sentences, labels, loaded)
@@ -117,7 +125,7 @@ def analyze(req: AnalyzeRequest) -> dict:
         rw = None
     for i, words in loaded.items():
         for w in words:
-            w.neutral = (rw.neutral.get(i, {}).get(w.word) if rw else None)
+            w.neutral = None if w.quoted or not rw else rw.neutral.get(i, {}).get(w.word)
 
     out_sentences = [
         {
@@ -127,6 +135,7 @@ def analyze(req: AnalyzeRequest) -> dict:
             "opinion": labels[i].opinion,
             "opinion_probs": {k: round(v, 4) for k, v in labels[i].opinion_probs.items()},
             "loaded": [asdict(w) for w in loaded.get(i, [])],
+            "quoted": round(share[i], 2),
             "bias": [{**b, "label": BIAS_TYPES[b["type"]][0]} for b in (rw.bias.get(i, []) if rw else [])],
         }
         for i, s in enumerate(sentences)
@@ -140,6 +149,7 @@ def analyze(req: AnalyzeRequest) -> dict:
         "claims": claims,
         "disagreements": disagreements(out_sentences, claims),
         # Bias the AI found that the classifier did not flag (framing without loaded words).
+        "sourcing": rw.sourcing if rw else None,
         "ai_only": [s["id"] for s in out_sentences if s["bias"] and s["biased_prob"] < FLAG],
         "seconds": round(time.time() - t0, 2),
     }

@@ -10,6 +10,7 @@ if (!window.__factsFirst) {
   const style = document.createElement("style");
   style.textContent = `
     ::highlight(ff-loaded) { background-color: rgba(255, 196, 0, 0.35); }
+    ::highlight(ff-quoted) { background-color: rgba(150, 150, 150, 0.25); }
     ::highlight(ff-focus) { background-color: rgba(120, 190, 255, 0.45); }
     .ff-neutral { text-decoration: underline dotted 2px; text-underline-offset: 3px; cursor: help; }
     .ff-blur { filter: blur(7px) !important; transition: filter 0.3s; user-select: none; }
@@ -64,6 +65,7 @@ if (!window.__factsFirst) {
 
   function clear() {
     CSS.highlights.delete("ff-loaded");
+    CSS.highlights.delete("ff-quoted");
     CSS.highlights.delete("ff-focus");
     for (const { span, original } of state.swaps.reverse()) {
       if (span.isConnected) span.replaceWith(document.createTextNode(original));
@@ -137,8 +139,11 @@ if (!window.__factsFirst) {
 
     // Neutral wording: only words inside one text node (live ranges keep the rest valid).
     const marks = [];
+    const quotedMarks = [];
     for (const { range, word } of words) {
-      if (neutralWording && word.neutral && range.startContainer === range.endContainer) {
+      if (word.quoted) {
+        quotedMarks.push(range); // the speaker's word: never swapped
+      } else if (neutralWording && word.neutral && range.startContainer === range.endContainer) {
         const original = range.toString();
         const span = document.createElement("span");
         span.className = "ff-neutral";
@@ -154,6 +159,7 @@ if (!window.__factsFirst) {
       }
     }
     CSS.highlights.set("ff-loaded", new Highlight(...marks));
+    CSS.highlights.set("ff-quoted", new Highlight(...quotedMarks));
     if (factsFirst && !state.revealed) blur();
     return { located: Object.keys(state.ranges).length, total: result.sentences.length };
   }

@@ -24,6 +24,7 @@ class LoadedWord:
     end: int
     score: float
     neutral: str | None = None
+    quoted: bool = False  # inside quoted speech: the speaker's word, never reworded
 
 
 def merge_tokens(text: str, tokens: list[str], values: list[float]) -> list[LoadedWord]:

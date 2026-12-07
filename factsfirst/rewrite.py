@@ -29,7 +29,12 @@ SYSTEM = (
     "(not on the classifier labels). Give the type and the exact words from the sentence that "
     "show it. A sentence can have more than one type. Leave neutral sentences out; most news "
     "sentences are neutral, so an empty list is normal. Quoting someone's opinion with "
-    "attribution is not bias by the writer.\n" + describe()
+    "attribution is not bias by the writer, but the verb that frames it can be (slammed, admitted, "
+    "ranted versus said).\n" + describe() + "\n"
+    "- sourcing: whether the people quoted or cited come overwhelmingly from one side of the story. "
+    "one_sided is true only when the article quotes several people from one side and none or almost "
+    "none from the other; summary is one plain sentence, e.g. 'Quotes three critics of the bill and "
+    "no supporters.' Count people, not sentences."
 )
 
 BIAS_ITEMS = {
@@ -49,7 +54,7 @@ BIAS_ITEMS = {
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["headline", "claims", "neutral", "bias"],
+    "required": ["headline", "claims", "neutral", "bias", "sourcing"],
     "properties": {
         "headline": {"type": "string"},
         "claims": {
@@ -65,6 +70,12 @@ SCHEMA = {
             },
         },
         "bias": BIAS_ITEMS,
+        "sourcing": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["one_sided", "summary"],
+            "properties": {"one_sided": {"type": "boolean"}, "summary": {"type": "string"}},
+        },
         "neutral": {
             "type": "array",
             "items": {
@@ -88,6 +99,7 @@ class Rewrite:
     claims: list[dict] = field(default_factory=list)
     neutral: dict[int, dict[str, str]] = field(default_factory=dict)
     bias: dict[int, list[dict]] = field(default_factory=dict)  # sentence id -> [{type, quote}]
+    sourcing: dict | None = None  # {one_sided, summary}: who the article quotes
 
 
 def build_messages(title: str, sentences: list[str], labels: list[Labels], loaded: dict[int, list[LoadedWord]]) -> list[dict]:
@@ -95,7 +107,7 @@ def build_messages(title: str, sentences: list[str], labels: list[Labels], loade
     for i, s in enumerate(sentences):
         tag = labels[i].opinion if i < len(labels) else "unknown"
         lines.append(f"[{i}] ({tag}) {s}")
-    words = [f"[{i}] {w.word}" for i, ws in sorted(loaded.items()) for w in ws]
+    words = [f"[{i}] {w.word}" for i, ws in sorted(loaded.items()) for w in ws if not w.quoted]
     lines += ["", "Loaded words:", *(words or ["(none)"])]
     return [{"role": "user", "content": "\n".join(lines)}]
 
@@ -138,6 +150,7 @@ def parse_rewrite(raw: str, sentences: list[str]) -> Rewrite:
         claims=[c for c in claims if c["source_ids"]],
         neutral=neutral,
         bias=parse_bias(obj.get("bias", []), sentences),
+        sourcing=obj.get("sourcing"),
     )
 
 

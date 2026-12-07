@@ -274,10 +274,15 @@ function Result({ result, hasLlm, onScroll }) {
   const { headline, sentences, claims, disagreements } = result;
   const aiOnly = result.ai_only || [];
   const byId = Object.fromEntries(sentences.map((s) => [s.id, s]));
+  // Mostly-quote sentences are the speaker's words: listed last, not counted as the outlet's.
+  const isQuote = (s) => (s.quoted ?? 0) >= 0.6;
   const loaded = sentences
     .filter((s) => s.loaded.length)
-    .sort((a, b) => b.biased_prob - a.biased_prob);
-  const opinionCount = sentences.filter((s) => s.opinion !== "factual").length;
+    .sort((a, b) => isQuote(a) - isQuote(b) || b.biased_prob - a.biased_prob);
+  const own = sentences.filter((s) => !isQuote(s));
+  const opinionCount = own.filter((s) => s.opinion !== "factual").length;
+  const quoteCount = sentences.length - own.length;
+  const sourcing = result.sourcing;
 
   return (
     <VStack gap={0}>
@@ -329,9 +334,20 @@ function Result({ result, hasLlm, onScroll }) {
           <Heading level={3}>How it's written</Heading>
           <HStack gap={2} vAlign="end">
             <Text type="display-2" hasTabularNumbers>{String(opinionCount)}</Text>
-            <Text color="secondary">{`of ${sentences.length} sentences carry opinion or framing`}</Text>
+            <Text color="secondary">{`of ${own.length} sentences in the writer's own words carry opinion or framing`}</Text>
           </HStack>
+          {quoteCount > 0 && (
+            <Text type="supporting" color="secondary">
+              {`${quoteCount} more ${quoteCount === 1 ? "is" : "are"} mostly quotes: the speaker's words, not counted here.`}
+            </Text>
+          )}
           <OpinionBar sentences={sentences} onSelect={(s) => onScroll(s.id)} />
+          {sourcing &&
+            (sourcing.one_sided ? (
+              <Banner status="warning" title="One-sided sourcing" description={sourcing.summary} />
+            ) : (
+              <Text type="supporting" color="secondary">{`Sourcing: ${sourcing.summary}`}</Text>
+            ))}
           {result.truncated && (
             <Text type="supporting" color="secondary">Long article: only the first 150 sentences were analyzed.</Text>
           )}
@@ -342,7 +358,9 @@ function Result({ result, hasLlm, onScroll }) {
         <VStack gap={3}>
           <VStack gap={1}>
             <Heading level={3}>Loaded sentences</Heading>
-            <Text type="supporting" color="secondary">Highlighted words pushed the bias model's score up the most.</Text>
+            <Text type="supporting" color="secondary">
+              Highlighted words pushed the bias model's score up the most. Words inside quotes are grey: the speaker's, never reworded.
+            </Text>
           </VStack>
           {loaded.length ? (
             <List hasDividers>
@@ -352,7 +370,13 @@ function Result({ result, hasLlm, onScroll }) {
                   align="first-line"
                   label={<LoadedSentence sentence={s} />}
                   description={s.bias?.length ? <BiasTags bias={s.bias} /> : undefined}
-                  endContent={<Text type="label" color="secondary" hasTabularNumbers>{`${Math.round(s.biased_prob * 100)}%`}</Text>}
+                  endContent={
+                    isQuote(s) ? (
+                      <Badge label="Quote" />
+                    ) : (
+                      <Text type="label" color="secondary" hasTabularNumbers>{`${Math.round(s.biased_prob * 100)}%`}</Text>
+                    )
+                  }
                   onClick={() => onScroll(s.id)}
                 />
               ))}
@@ -436,9 +460,12 @@ function LoadedSentence({ sentence }) {
     if (w.start < at) continue;
     parts.push(sentence.text.slice(at, w.start));
     const word = (
-      <Text key={w.start} weight="semibold" color="accent">{sentence.text.slice(w.start, w.end)}</Text>
+      <Text key={w.start} weight="semibold" color={w.quoted ? "secondary" : "accent"}>
+        {sentence.text.slice(w.start, w.end)}
+      </Text>
     );
-    parts.push(w.neutral ? <Tooltip key={w.start} content={`Neutral: ${w.neutral}`}>{word}</Tooltip> : word);
+    const tip = w.quoted ? "Quoted: the speaker's words, not the outlet's" : w.neutral && `Neutral: ${w.neutral}`;
+    parts.push(tip ? <Tooltip key={w.start} content={tip}>{word}</Tooltip> : word);
     at = w.end;
   }
   parts.push(sentence.text.slice(at));

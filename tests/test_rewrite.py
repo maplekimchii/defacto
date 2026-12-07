@@ -33,3 +33,17 @@ def test_detect_prompt_lists_types_only_when_asked():
 
     assert "Mind reading" in detect_system("types")
     assert "Mind reading" not in detect_system("plain")
+
+
+def test_quoted_loaded_words_are_not_sent_for_rewording():
+    from factsfirst.highlight import LoadedWord
+    from factsfirst.rewrite import build_messages
+
+    words = {0: [LoadedWord("reckless", 1, 9, 0.4, quoted=True), LoadedWord("slammed", 20, 27, 0.3)]}
+    msg = build_messages("T", ["x"], [], words)[0]["content"]
+    assert "[0] slammed" in msg and "reckless" not in msg
+
+
+def test_parse_rewrite_reads_sourcing():
+    raw = '{"headline": "H", "claims": [], "neutral": [], "bias": [], "sourcing": {"one_sided": false, "summary": "Quotes both parties."}}'
+    assert parse_rewrite(raw, ["A."]).sourcing == {"one_sided": False, "summary": "Quotes both parties."}

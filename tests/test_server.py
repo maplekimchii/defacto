@@ -110,3 +110,23 @@ def test_ai_bias_tags_and_ai_only_sentences(client, monkeypatch):
     assert body["sentences"][1]["bias"] == [{"type": "mind_reading", "label": "Mind reading", "quote": "secretly want"}]
     assert body["sentences"][0]["bias"] == []
     assert body["ai_only"] == [1]
+
+
+def test_loaded_words_inside_quotes_are_marked_and_never_rewritten(client, monkeypatch):
+    from factsfirst.rewrite import Rewrite
+
+    text = 'The council approved the plan. "This reckless plan will hurt families," the mayor said.'
+    monkeypatch.setattr(server, "rewrite", lambda *a: Rewrite("H", [], {1: {"reckless": "risky"}}))
+    s = client.post("/analyze", json={"title": "T", "text": text, "engine": "local"}).json()["sentences"][1]
+    assert s["quoted"] > 0.6
+    assert s["loaded"][0]["quoted"] is True
+    assert s["loaded"][0]["neutral"] is None
+
+
+def test_sourcing_note_passes_through(client, monkeypatch):
+    from factsfirst.rewrite import Rewrite
+
+    note = {"one_sided": True, "summary": "Quotes three critics of the bill and no supporters."}
+    monkeypatch.setattr(server, "rewrite", lambda *a: Rewrite("H", [], {}, {}, note))
+    body = client.post("/analyze", json={"title": "T", "text": "The bill passed. It was close.", "engine": "local"}).json()
+    assert body["sourcing"] == note
