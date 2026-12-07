@@ -2,3 +2,4 @@ scrubber/out/
 .venv/
 __pycache__/
 .DS_Store
+facts-first/results/raw/
