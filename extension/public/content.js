@@ -18,20 +18,28 @@ if (!window.__factsFirst) {
       background: #101314; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.3); cursor: pointer; }`;
   document.documentElement.appendChild(style);
 
+  // Only the article's own prose: JSON-LD articleBody when the site publishes it,
+  // else Readability's pick filtered to body paragraphs (see article.js).
   function extract() {
-    let article = null;
+    const ld = article.ldArticle([...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent));
+    if (ld) return { title: ld.title || document.title, text: ld.text };
+    let parsed = null;
     try {
-      article = new Readability(document.cloneNode(true)).parse();
+      parsed = new Readability(document.cloneNode(true)).parse();
     } catch {}
-    if (!article?.content) return { error: "no-article" };
-    // One line per block, so a headline or caption with no period stays its own sentence.
-    const doc = new DOMParser().parseFromString(article.content, "text/html");
-    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) walker.currentNode.data = walker.currentNode.data.replace(/\s+/g, " ");
-    doc.body.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,blockquote,figcaption,pre,div,section,tr,br").forEach((el) => el.before("\n"));
-    const text = doc.body.textContent.replace(/ *\n[\n ]*/g, "\n").trim();
+    if (!parsed?.content) return { error: "no-article" };
+    const doc = new DOMParser().parseFromString(parsed.content, "text/html");
+    const text = [...doc.querySelectorAll("p")]
+      .map((p) => ({
+        text: p.textContent.replace(/\s+/g, " ").trim(),
+        linkChars: [...p.querySelectorAll("a")].reduce((n, a) => n + a.textContent.trim().length, 0),
+        inFigure: !!p.closest("figure, figcaption, aside, nav, li, footer"),
+      }))
+      .filter(article.keepParagraph)
+      .map((p) => p.text)
+      .join("\n");
     if (text.length < 200) return { error: "no-article" };
-    return { title: article.title || document.title, text };
+    return { title: parsed.title || document.title, text };
   }
 
   function textNodes() {

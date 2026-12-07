@@ -3,7 +3,7 @@
 
 export const SERVER = "http://localhost:8000";
 export const START_COMMAND = "uv run uvicorn factsfirst.server:app --port 8000";
-const CONTENT_FILES = ["vendor/Readability.js", "textmap.js", "content.js"];
+const CONTENT_FILES = ["vendor/Readability.js", "article.js", "textmap.js", "content.js"];
 
 export async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });

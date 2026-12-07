@@ -89,3 +89,10 @@ def test_llm_failure_keeps_classifier_result(client, monkeypatch):
     r = client.post("/analyze", json={"title": "T", "text": "The senator slammed the reckless bill. It passed.", "engine": "local"})
     assert r.status_code == 200
     assert r.json()["claims"] is None
+
+
+def test_news_titles_do_not_end_sentences():
+    from factsfirst.server import split_sentences
+
+    text = "Rep. Smith and Gov. Lee agreed with Sen. Warren, D-Mass. Lt. Gov. Ray and Atty. Gen. Bo did not."
+    assert split_sentences(text) == ["Rep. Smith and Gov. Lee agreed with Sen. Warren, D-Mass.", "Lt. Gov. Ray and Atty. Gen. Bo did not."]

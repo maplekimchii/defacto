@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import time
@@ -57,7 +58,19 @@ class AnalyzeRequest(BaseModel):
 def split_sentences(text: str) -> list[str]:
     # Line breaks end sentences: headlines and captions have no final period.
     blocks = (" ".join(line.split()) for line in text.splitlines())
-    return [s.strip() for b in blocks for s in nltk.sent_tokenize(b) if len(s.strip()) > 1]
+    return [s.strip() for b in blocks for s in _punkt().tokenize(b) if len(s.strip()) > 1]
+
+
+NEWS_ABBREVS = {"sen", "rep", "gov", "lt", "gen", "atty", "sgt", "col", "capt", "cmdr", "adm", "supt", "sec", "pres", "rev", "hon"}
+
+
+@functools.cache
+def _punkt():
+    from nltk.tokenize.punkt import PunktTokenizer
+
+    tok = PunktTokenizer("english")
+    tok._params.abbrev_types.update(NEWS_ABBREVS)  # punkt misses some titles news copy uses
+    return tok
 
 
 def disagreements(sentences: list[dict], claims: list[dict] | None) -> list[int]:
