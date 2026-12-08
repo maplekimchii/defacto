@@ -3,7 +3,7 @@
   "name": "defacto",
   "version": "0.1.0",
   "description": "See what a news article says, how it says it, and what it leaves out.",
-  "action": { "default_title": "defacto" },
+  "action": { "default_title": "defacto: show or hide on this page" },
   "side_panel": { "default_path": "sidepanel.html" },
   "background": { "service_worker": "background.js" },
   "permissions": ["sidePanel", "activeTab", "scripting", "contextMenus", "storage", "tabs"],
@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["vendor/Readability.js", "article.js", "textmap.js", "content.js"],
+      "js": ["vendor/Readability.js", "article.js", "textmap.js", "summary.js", "content.js", "onpage.js"],
       "run_at": "document_idle"
     }
   ]

@@ -87,3 +87,11 @@ def test_a_charged_description_of_an_event_is_labelled_not_reworded():
     s = "Officers aggressively shoved protesters."
     m = build_marks(s, [], [ai("aggressively shoved", sentence=s, neutral="pushed", attributed_to="the writer")], [])[0]
     assert m["neutral"] is None and m["attributed_to"] == "the writer"
+
+
+def test_model_word_claude_judged_neutral_is_not_marked():
+    words = [LoadedWord("plan", 35, 39, 0.3, neutral="plan"), LoadedWord("slammed", 23, 30, 0.4, neutral="criticized")]
+    assert [m["text"] for m in build_marks(S, words, [], [], llm=True)] == ["slammed"]
+    assert len(build_marks(S, words, [], [])) == 2  # without Claude the model's words all stay
+    quoted = [LoadedWord("slammed", 23, 30, 0.4, quoted=True)]
+    assert len(build_marks(S, quoted, [], [(20, 40)], llm=True)) == 1  # quoted words were never sent to Claude

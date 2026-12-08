@@ -22,7 +22,8 @@ def _neutral(text: str, start: int, neutral: str | None, types: list[dict]) -> s
     return neutral
 
 
-def build_marks(sentence: str, loaded: list[LoadedWord], bias: list[dict], quote_spans: list[tuple[int, int]]) -> list[dict]:
+def build_marks(sentence: str, loaded: list[LoadedWord], bias: list[dict], quote_spans: list[tuple[int, int]], llm: bool = False) -> list[dict]:
+    """`llm`: Claude reviewed the model's words, so a model-only word it left unchanged is noise and is dropped."""
     groups: list[dict] = []  # merged AI spans
     for b in sorted(bias, key=lambda b: b["start"]):
         t = {"type": b["type"], "label": BIAS_TYPES[b["type"]][0], "why": b.get("why") or ""}
@@ -50,14 +51,17 @@ def build_marks(sentence: str, loaded: list[LoadedWord], bias: list[dict], quote
     for g in sorted(groups, key=lambda g: g["start"]):
         text = sentence[g["start"] : g["end"]]
         touches_quote = any(g["start"] < b and a < g["end"] for a, b in quote_spans)
+        neutral = None if touches_quote or g["attributed_to"] else _neutral(text, g["start"], g["neutral"], g["types"])
+        if llm and g["source"] == "model" and neutral is None and not touches_quote:
+            continue
         marks.append({
             "start": g["start"],
             "end": g["end"],
             "text": text,
             "source": g["source"],
             "types": g["types"],
-            # Never reword a quote, or a description of an event we cannot check (observed or claimed).
-            "neutral": None if touches_quote or g["attributed_to"] else _neutral(text, g["start"], g["neutral"], g["types"]),
+            # Never reworded: a quote, or a description of an event we cannot check (observed or claimed).
+            "neutral": neutral,
             "quoted": inside(quote_spans, g["start"], g["end"]),
             "attributed_to": g["attributed_to"],
         })

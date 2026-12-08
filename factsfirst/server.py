@@ -139,7 +139,7 @@ def analyze(req: AnalyzeRequest) -> dict:
             "quoted": round(share[i], 2),
             "bias": [{**b, "label": BIAS_TYPES[b["type"]][0]} for b in (rw.bias.get(i, []) if rw else [])],
             # What the page marks: model words and Claude's spans, merged (see marks.py).
-            "marks": build_marks(s, loaded.get(i, []), rw.bias.get(i, []) if rw else [], spans[i]),
+            "marks": build_marks(s, loaded.get(i, []), rw.bias.get(i, []) if rw else [], spans[i], llm=rw is not None),
         }
         for i, s in enumerate(sentences)
     ]

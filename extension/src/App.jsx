@@ -27,7 +27,7 @@ export function App() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState(null);
   const [engine, setEngine] = useState("local");
-  const [factsFirst, setFactsFirst] = useState(true);
+  const [factsFirst, setFactsFirst] = useState(false);
   const [neutralWording, setNeutralWording] = useState(false);
   const [pasted, setPasted] = useState("");
   const [keys, setKeys] = useState({ llm: false, jev: false });

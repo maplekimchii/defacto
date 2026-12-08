@@ -1,0 +1,224 @@
+// defacto on-page UI: a chip (bottom right), a drawer, and a hover card on marked words.
+// Everything lives in one shadow root so site styles cannot break it and it cannot break
+// the site. Marking the article itself is content.js (window.__defacto).
+if (!window.__defactoUI) {
+  const D = window.__defacto;
+  const START = "uv run --env-file .env uvicorn factsfirst.server:app --port 8000";
+  const ui = { phase: "idle", result: null, coverage: null, error: null, factsFirst: false, neutralAll: false, drawer: false, shown: false };
+
+  // Tiny DOM builder: text only ever goes in through textContent.
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k === "class") el.className = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+    return el;
+  }
+
+  const host = document.createElement("defacto-ui");
+  const root = host.attachShadow({ mode: "open" });
+  root.append(
+    h("style", null, `
+      :host { all: initial; }
+      * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+      .chip, .drawer, .card { position: fixed; z-index: 2147483647; background: #101314; color: #e8e6e3;
+        border: 1px solid #2c3236; box-shadow: 0 8px 28px rgba(0,0,0,.45); font-size: 13px; line-height: 1.45; }
+      .chip { right: 16px; bottom: 16px; border-radius: 999px; padding: 9px 14px; cursor: pointer; display: flex; gap: 8px;
+        align-items: center; max-width: min(420px, calc(100vw - 32px)); }
+      .chip:hover { border-color: #ffc400; }
+      .chip b { color: #ffc400; font-weight: 700; letter-spacing: .02em; }
+      .chip .x { opacity: .55; padding: 0 2px; }
+      .chip .x:hover { opacity: 1; }
+      .note { right: 16px; bottom: 62px; border-radius: 10px; padding: 10px 12px; max-width: 340px; }
+      code { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; background: #1b2023; padding: 2px 5px; border-radius: 4px; word-break: break-all; }
+      .card { border-radius: 10px; padding: 12px 14px; width: 300px; }
+      .card q { display: block; font-weight: 600; margin-bottom: 6px; quotes: "“" "”"; }
+      .type { margin: 4px 0; }
+      .type span, .tag { color: #ffc400; font-weight: 600; }
+      .dim { color: #9aa3a8; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+      button.b { background: #1b2023; color: #e8e6e3; border: 1px solid #39424a; border-radius: 6px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; }
+      button.b:hover { border-color: #ffc400; }
+      button.b.primary { background: #ffc400; color: #101314; border-color: #ffc400; font-weight: 600; }
+      .drawer { top: 0; right: 0; bottom: 0; width: min(400px, 100vw); border-width: 0 0 0 1px; padding: 18px 18px 80px; overflow-y: auto; }
+      .drawer h1 { font-size: 13px; margin: 0; color: #ffc400; letter-spacing: .04em; }
+      .drawer h2 { font-size: 19px; line-height: 1.3; margin: 10px 0 4px; font-weight: 650; }
+      .drawer h3 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; color: #9aa3a8; margin: 20px 0 6px; font-weight: 600; }
+      .drawer ul { margin: 0; padding: 0; list-style: none; }
+      .drawer li { padding: 7px 0; border-top: 1px solid #1f2529; }
+      .drawer li.go { cursor: pointer; }
+      .drawer li.go:hover { color: #ffc400; }
+      .head { display: flex; justify-content: space-between; align-items: center; }
+      label { display: flex; gap: 8px; align-items: center; padding: 4px 0; cursor: pointer; }
+      a { color: #8fc7ff; }
+    `),
+  );
+  const layer = h("div");
+  root.append(layer);
+
+  const send = (msg) => chrome.runtime.sendMessage(msg);
+  const apply = () => D.apply({ result: ui.result, factsFirst: ui.factsFirst, neutralWording: ui.neutralAll });
+
+  async function analyze() {
+    ui.phase = "loading";
+    ui.error = null;
+    render();
+    const ex = D.extract();
+    if (ex.error) return fail("No article found on this page.");
+    const res = await send({ type: "api", path: "/analyze", body: { title: ex.title, text: ex.text, engine: "local" } });
+    if (!res?.ok) return fail(res?.status === 0 ? "offline" : res?.data?.detail || `Server error (HTTP ${res?.status})`);
+    ui.result = res.data;
+    ui.coverage = null;
+    ui.phase = "done";
+    try {
+      apply();
+    } catch (e) {
+      return fail(String(e));
+    }
+    send({ type: "save-tab", value: { result: ui.result, engine: "local", fromPage: true } });
+    render();
+  }
+
+  function fail(message) {
+    ui.phase = "error";
+    ui.error = message;
+    render();
+  }
+
+  // ---- hover card ----
+  let card = null; // { el, id }
+  let hideTimer = null;
+
+  function cardFor(m) {
+    const k = m.mark;
+    const swapped = !!m.span;
+    const original = swapped ? m.original : k.text;
+    const kids = [h("q", null, original)];
+    for (const t of k.types) kids.push(h("div", { class: "type" }, h("span", null, t.label), t.why ? ` · ${t.why}` : ""));
+    if (!k.types.length) kids.push(h("div", { class: "type" }, h("span", null, "Loaded word"), " · weighted heavily by the bias model"));
+    if (k.types.some((t) => t.type === "identity_detail")) kids.push(h("div", { class: "dim" }, "This detail may not be needed for the story."));
+    if (k.attributed_to)
+      kids.push(h("div", null, "Described by: ", h("b", null, k.attributed_to), k.attributed_to === "the writer" ? " (no source given)" : ""));
+    if (k.quoted) kids.push(h("div", { class: "dim" }, "Inside a quote: the speaker's words, not the outlet's. Never changed."));
+    else if (k.neutral != null) {
+      kids.push(h("div", null, "Neutral: ", k.neutral === "" ? h("i", null, "remove these words") : h("b", null, `“${k.neutral}”`)));
+      if (swapped) kids.push(h("div", { class: "dim" }, "Changed by defacto. Hover shows the original above."));
+      if (D.canSwap(m) || swapped)
+        kids.push(
+          h("div", { class: "row" },
+            h("button", { class: `b ${swapped ? "" : "primary"}`, onclick: () => { swapped ? D.restore(m.id) : D.swap(m.id); hideCard(); } },
+              swapped ? "Show original" : k.neutral === "" ? "Remove" : "Use neutral words"),
+          ),
+        );
+    }
+    return h("div", { class: "card", onmouseenter: () => clearTimeout(hideTimer), onmouseleave: hideCard }, kids);
+  }
+
+  function showCard(m, x, y) {
+    if (card?.id === m.id) return;
+    hideCard();
+    const el = cardFor(m);
+    layer.append(el);
+    const w = 300, hgt = el.offsetHeight || 160;
+    el.style.left = `${Math.max(8, Math.min(x - 40, innerWidth - w - 8))}px`;
+    el.style.top = `${y + 18 + hgt > innerHeight ? Math.max(8, y - hgt - 14) : y + 18}px`;
+    card = { el, id: m.id };
+  }
+
+  function hideCard() {
+    clearTimeout(hideTimer);
+    card?.el.remove();
+    card = null;
+  }
+
+  let frame = 0;
+  document.addEventListener("mousemove", (e) => {
+    if (frame || ui.phase !== "done") return;
+    const onUI = e.target === host; // events from inside the shadow root are retargeted to the host
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (onUI) return clearTimeout(hideTimer);
+      const m = D.markAt(e.clientX, e.clientY);
+      if (m) {
+        clearTimeout(hideTimer);
+        showCard(m, e.clientX, e.clientY);
+      } else if (card) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(hideCard, 250); // time to move onto the card
+      }
+    });
+  }, { passive: true });
+  document.addEventListener("scroll", hideCard, { passive: true, capture: true });
+
+  // ---- chip + drawer ----
+  function chip() {
+    const label =
+      ui.phase === "idle" ? "Analyze this article"
+      : ui.phase === "loading" ? "Analyzing…"
+      : ui.phase === "error" ? (ui.error === "offline" ? "Server not running" : ui.error)
+      : summary.chip(ui.result, ui.coverage);
+    const click = ui.phase === "idle" || ui.phase === "error" ? analyze : ui.phase === "done" ? () => { ui.drawer = !ui.drawer; render(); } : null;
+    return h("div", { class: "chip", role: "button", tabindex: "0", onclick: click, onkeydown: (e) => e.key === "Enter" && click?.() },
+      h("b", null, "defacto"), h("span", null, label),
+      h("span", { class: "x", title: "Hide", onclick: (e) => { e.stopPropagation(); toggle(false); } }, "×"));
+  }
+
+  function drawer() {
+    const r = ui.result;
+    const check = (label, key, on) =>
+      h("label", null, h("input", { type: "checkbox", checked: ui[key], onchange: (e) => { ui[key] = e.target.checked; on(); } }), label);
+    return h("div", { class: "drawer" },
+      h("div", { class: "head" }, h("h1", null, "DEFACTO"), h("button", { class: "b", onclick: () => { ui.drawer = false; render(); } }, "Close")),
+      r.headline.neutral ? [h("h2", null, r.headline.neutral), h("div", { class: "dim" }, `Original: ${r.headline.original}`)] : h("h2", null, r.headline.original),
+      r.claims == null && h("div", { class: "dim" }, "Claude is off: showing the bias model's marks only."),
+      h("div", { id: "rating" }),
+      r.claims?.length ? [h("h3", null, "What the article says"),
+        h("ul", null, r.claims.map((c) => h("li", { class: "go", title: "Show in the article", onclick: () => D.scrollTo(c.source_ids[0]) }, c.text)))] : null,
+      r.sourcing && [h("h3", null, "Who is quoted"), h("div", null, r.sourcing.one_sided && h("span", { class: "tag" }, "One-sided · "), r.sourcing.summary)],
+      h("div", { id: "coverage" }),
+      h("div", { id: "photo" }),
+      h("h3", null, "View"),
+      check("Facts first: blur the article until I ask", "factsFirst", apply),
+      check("Neutral wording for every marked word", "neutralAll", apply),
+      h("div", { class: "row" },
+        h("button", { class: "b", onclick: () => { ui.neutralAll = false; D.restoreAll(); render(); } }, "Restore all"),
+        h("button", { class: "b", onclick: analyze }, "Re-analyze"),
+        h("button", { class: "b", onclick: () => send({ type: "open-panel" }) }, "Open full panel")),
+      r.truncated && h("div", { class: "dim" }, "Long article: only the first 150 sentences were analyzed."));
+  }
+
+  function render() {
+    hideCard();
+    layer.replaceChildren();
+    if (!ui.shown) return;
+    if (ui.phase === "error" && ui.error === "offline")
+      layer.append(h("div", { class: "chip note" }, h("span", null, "Start the server in the project folder: ", h("code", null, START))));
+    if (ui.drawer && ui.phase === "done") layer.append(drawer());
+    layer.append(chip());
+  }
+
+  function toggle(show = !ui.shown) {
+    ui.shown = show;
+    if (show && !host.isConnected) document.documentElement.append(host);
+    render();
+    return ui.shown;
+  }
+
+  // The side panel ran an analysis for this tab: show the same result here.
+  function adopt(result) {
+    ui.result = result;
+    ui.phase = "done";
+    if (ui.shown) render();
+  }
+
+  window.__defactoUI = { toggle, adopt, ui, analyze };
+
+  // Show the chip by itself only on pages that say they are articles.
+  const looksLikeArticle =
+    document.querySelector('meta[property="og:type"][content="article"]') ||
+    [...document.querySelectorAll('script[type="application/ld+json"]')].some((s) => /"articleBody"|NewsArticle/.test(s.textContent));
+  if (looksLikeArticle) toggle(true);
+}

@@ -105,7 +105,7 @@ def test_ai_bias_tags_and_ai_only_sentences(client, monkeypatch):
     text = "The senator slammed the reckless bill. Critics secretly want the bill to fail."
     monkeypatch.setattr(
         server, "rewrite",
-        lambda *a: Rewrite("H", [], {}, {1: [{"type": "mind_reading", "quote": "secretly want", "start": 8, "end": 21, "why": "w", "neutral": None, "attributed_to": None}]}),
+        lambda *a: Rewrite("H", [], {0: {"reckless": "risky"}}, {1: [{"type": "mind_reading", "quote": "secretly want", "start": 8, "end": 21, "why": "w", "neutral": None, "attributed_to": None}]}),
     )
     body = client.post("/analyze", json={"title": "T", "text": text, "engine": "local"}).json()
     assert body["sentences"][1]["bias"][0] | {"start": 0, "end": 0} == {"type": "mind_reading", "label": "Mind reading", "quote": "secretly want", "start": 0, "end": 0, "why": "w", "neutral": None, "attributed_to": None}
