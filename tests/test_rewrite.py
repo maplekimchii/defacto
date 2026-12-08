@@ -19,13 +19,14 @@ def test_rewrite_without_key_returns_none(monkeypatch):
 def test_parse_rewrite_keeps_valid_bias_tags_only():
     raw = (
         '{"headline": "H", "claims": [], "neutral": [], "bias": ['
-        '{"sentence_id": 0, "type": "mind_reading", "quote": "secretly want"},'
+        '{"sentence_id": 0, "type": "mind_reading", "quote": "secretly want", "why": "claims a hidden motive", "neutral": null, "attributed_to": "the writer"},'
         '{"sentence_id": 0, "type": "made_up_type", "quote": "secretly"},'
         '{"sentence_id": 1, "type": "loaded_wording", "quote": "not in the sentence"},'
         '{"sentence_id": 7, "type": "loaded_wording", "quote": "x"}]}'
     )
     r = parse_rewrite(raw, sentences=["Democrats Secretly Want power.", "It passed."])
-    assert r.bias == {0: [{"type": "mind_reading", "quote": "Secretly Want"}]}
+    assert r.bias == {0: [{"type": "mind_reading", "quote": "Secretly Want", "start": 10, "end": 23,
+                           "why": "claims a hidden motive", "neutral": None, "attributed_to": "the writer"}]}
 
 
 def test_detect_prompt_lists_types_only_when_asked():

@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from factsfirst.biases import BIAS_TYPES
 from factsfirst.jev import JevEngine, JevError
+from factsfirst.marks import build_marks, rating
 from factsfirst.quotes import inside, quote_spans, quoted_share
 from factsfirst.rewrite import has_key, rewrite
 
@@ -137,6 +138,8 @@ def analyze(req: AnalyzeRequest) -> dict:
             "loaded": [asdict(w) for w in loaded.get(i, [])],
             "quoted": round(share[i], 2),
             "bias": [{**b, "label": BIAS_TYPES[b["type"]][0]} for b in (rw.bias.get(i, []) if rw else [])],
+            # What the page marks: model words and Claude's spans, merged (see marks.py).
+            "marks": build_marks(s, loaded.get(i, []), rw.bias.get(i, []) if rw else [], spans[i]),
         }
         for i, s in enumerate(sentences)
     ]
@@ -151,5 +154,6 @@ def analyze(req: AnalyzeRequest) -> dict:
         # Bias the AI found that the classifier did not flag (framing without loaded words).
         "sourcing": rw.sourcing if rw else None,
         "ai_only": [s["id"] for s in out_sentences if s["bias"] and s["biased_prob"] < FLAG],
+        "rating": rating(out_sentences),
         "seconds": round(time.time() - t0, 2),
     }

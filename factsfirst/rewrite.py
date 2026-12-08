@@ -24,10 +24,21 @@ SYSTEM = (
     "outside knowledge and do not judge whether they are true. Skip opinions, predictions and quotes "
     "of opinion.\n"
     "- neutral: for every loaded word given, one neutral replacement that fits the sentence "
-    "grammatically (same tense and number). Use the exact word as given.\n"
+    "grammatically (same tense and number). Use the exact word as given. The replacement must mean the "
+    "same thing minus the judgment: return an empty string when the word is a loaded modifier best deleted, "
+    "and the word itself when it is already neutral. Never substitute a different description.\n"
     "- bias: each sentence that shows one of these bias types, judged on its own wording "
     "(not on the classifier labels). Give the type and the exact words from the sentence that "
-    "show it. A sentence can have more than one type. Leave neutral sentences out; most news "
+    "show it (the shortest span that carries the bias, copied character for character). For each also give: "
+    "why, at most 12 plain words on what makes it biased; "
+    "neutral, a rewording of exactly those words that fits the sentence in their place and keeps every fact "
+    "(an empty string when the fix is to delete a loaded modifier such as 'radical' or 'so-called'; null when "
+    "no rewording is possible without changing the facts, when the words are inside a quotation, or when "
+    "the type is identity_detail or unsupported_claim; never a different description of your own, and never the same words); "
+    "attributed_to, only when the words are a charged description of something that happened "
+    "(e.g. 'aggressively shoved'): the source the article gives for that description, or 'the writer' "
+    "when the article gives none; null otherwise. "
+    "A sentence can have more than one type. Leave neutral sentences out; most news "
     "sentences are neutral, so an empty list is normal. Quoting someone's opinion with "
     "attribution is not bias by the writer, but the verb that frames it can be (slammed, admitted, "
     "ranted versus said).\n" + describe() + "\n"
@@ -51,6 +62,22 @@ BIAS_ITEMS = {
     },
 }
 
+NULLABLE_STRING = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+ARTICLE_BIAS_ITEMS = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["sentence_id", "type", "quote", "why", "neutral", "attributed_to"],
+        "properties": {
+            **BIAS_ITEMS["items"]["properties"],
+            "why": {"type": "string"},
+            "neutral": NULLABLE_STRING,
+            "attributed_to": NULLABLE_STRING,
+        },
+    },
+}
+
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
@@ -69,7 +96,7 @@ SCHEMA = {
                 },
             },
         },
-        "bias": BIAS_ITEMS,
+        "bias": ARTICLE_BIAS_ITEMS,
         "sourcing": {
             "type": "object",
             "additionalProperties": False,
@@ -98,7 +125,7 @@ class Rewrite:
     headline: str
     claims: list[dict] = field(default_factory=list)
     neutral: dict[int, dict[str, str]] = field(default_factory=dict)
-    bias: dict[int, list[dict]] = field(default_factory=dict)  # sentence id -> [{type, quote}]
+    bias: dict[int, list[dict]] = field(default_factory=dict)  # sentence id -> [{type, quote, start, end, why, neutral, attributed_to}]
     sourcing: dict | None = None  # {one_sided, summary}: who the article quotes
 
 
@@ -114,7 +141,7 @@ def build_messages(title: str, sentences: list[str], labels: list[Labels], loade
 
 def parse_bias(items: list[dict], sentences: list[str]) -> dict[int, list[dict]]:
     """Keep tags with a known type whose quote really is in the sentence (case-insensitive);
-    the quote is returned as the sentence spells it."""
+    the quote is returned as the sentence spells it, with its offsets."""
     out: dict[int, list[dict]] = {}
     for b in items:
         i = b.get("sentence_id", -1)
@@ -123,7 +150,11 @@ def parse_bias(items: list[dict], sentences: list[str]) -> dict[int, list[dict]]
         at = sentences[i].lower().find(b.get("quote", "").lower().strip())
         if at < 0 or not b["quote"].strip():
             continue
-        out.setdefault(i, []).append({"type": b["type"], "quote": sentences[i][at : at + len(b["quote"].strip())]})
+        end = at + len(b["quote"].strip())
+        out.setdefault(i, []).append({
+            "type": b["type"], "quote": sentences[i][at:end], "start": at, "end": end,
+            "why": b.get("why") or "", "neutral": b.get("neutral"), "attributed_to": b.get("attributed_to"),
+        })
     return out
 
 
