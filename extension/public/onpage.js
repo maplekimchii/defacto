@@ -14,7 +14,7 @@ if (!window.__defactoUI) {
       else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
       else if (v !== false && v != null) el.setAttribute(k, v === true ? "" : v);
     }
-    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
+    for (const kid of kids.flat(Infinity)) if (kid != null && kid !== false) el.append(kid);
     return el;
   }
 
@@ -54,6 +54,7 @@ if (!window.__defactoUI) {
       .head { display: flex; justify-content: space-between; align-items: center; }
       label { display: flex; gap: 8px; align-items: center; padding: 4px 0; cursor: pointer; }
       a { color: #8fc7ff; }
+      input.in { flex: 1; min-width: 0; background: #1b2023; color: #e8e6e3; border: 1px solid #39424a; border-radius: 6px; padding: 6px 8px; font-size: 12.5px; }
     `),
   );
   const layer = h("div");
@@ -72,6 +73,7 @@ if (!window.__defactoUI) {
     if (!res?.ok) return fail(res?.status === 0 ? "offline" : res?.data?.detail || `Server error (HTTP ${res?.status})`);
     ui.result = res.data;
     ui.coverage = null;
+    ui.article = ex;
     ui.phase = "done";
     try {
       apply();
@@ -79,7 +81,46 @@ if (!window.__defactoUI) {
       return fail(String(e));
     }
     send({ type: "save-tab", value: { result: ui.result, engine: "local", fromPage: true } });
+    ui.article = ex;
     render();
+    if (ui.result.claims) findCoverage(); // needs Claude
+  }
+
+  // Other outlets on the same story. Runs by itself after the analysis; `compareUrl` is the
+  // reader's own pick from the paste box.
+  async function findCoverage(compareUrl) {
+    const result = ui.result;
+    ui.coverage = { loading: true };
+    render();
+    const res = await send({ type: "api", path: "/coverage", body: {
+      title: ui.article.title, text: ui.article.text, url: location.href,
+      query: result.headline.neutral || ui.article.title, compare_url: compareUrl || null } });
+    if (ui.result !== result) return; // re-analyzed meanwhile
+    ui.coverage = res?.ok ? res.data : { articles: [], shared: [], only_here: [], not_here: [], message: "Other coverage is unavailable right now." };
+    render();
+  }
+
+  const LEAN = { left: "left-leaning outlet", centre: "centre outlet", right: "right-leaning outlet" };
+  const link = (text, url) => h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text);
+
+  function coverageSection() {
+    const c = ui.coverage;
+    if (!c) return null;
+    const group = (title, items, row) => items.length ? [h("h3", null, title), h("ul", null, items.map((i) => h("li", null, row(i))))] : null;
+    let input;
+    return [
+      h("h3", null, "Same story, other outlets"),
+      c.loading ? h("div", { class: "dim" }, "Looking for other coverage…") : [
+        c.message && h("div", { class: "dim" }, c.message),
+        c.articles.length ? h("ul", null, c.articles.map((a) => h("li", null, h("span", { class: "dim" }, `${LEAN[a.lean] || "outlet"} · `), link(a.outlet, a.url), h("div", { class: "dim" }, a.title)))) : null,
+        group("Not in this article", c.not_here, (i) => [i.text, " ", h("span", { class: "dim" }, "("), i.sources.map((s, n) => [n ? ", " : "", link(s.outlet, s.url)]), h("span", { class: "dim" }, ")")]),
+        group("Only in this article", c.only_here, (t) => t),
+        group("In this article and others", c.shared, (t) => t),
+        h("div", { class: "row" },
+          (input = h("input", { class: "in", type: "url", placeholder: "Paste another article's link" })),
+          h("button", { class: "b", onclick: () => input.value.trim() && findCoverage(input.value.trim()) }, "Compare")),
+      ],
+    ];
   }
 
   function fail(message) {
@@ -159,7 +200,7 @@ if (!window.__defactoUI) {
       ui.phase === "idle" ? "Analyze this article"
       : ui.phase === "loading" ? "Analyzing…"
       : ui.phase === "error" ? (ui.error === "offline" ? "Server not running" : ui.error)
-      : summary.chip(ui.result, ui.coverage);
+      : summary.chip(ui.result, ui.coverage?.loading ? null : ui.coverage);
     const click = ui.phase === "idle" || ui.phase === "error" ? analyze : ui.phase === "done" ? () => { ui.drawer = !ui.drawer; render(); } : null;
     return h("div", { class: "chip", role: "button", tabindex: "0", onclick: click, onkeydown: (e) => e.key === "Enter" && click?.() },
       h("b", null, "defacto"), h("span", null, label),
@@ -178,7 +219,7 @@ if (!window.__defactoUI) {
       r.claims?.length ? [h("h3", null, "What the article says"),
         h("ul", null, r.claims.map((c) => h("li", { class: "go", title: "Show in the article", onclick: () => D.scrollTo(c.source_ids[0]) }, c.text)))] : null,
       r.sourcing && [h("h3", null, "Who is quoted"), h("div", null, r.sourcing.one_sided && h("span", { class: "tag" }, "One-sided · "), r.sourcing.summary)],
-      h("div", { id: "coverage" }),
+      coverageSection(),
       h("div", { id: "photo" }),
       h("h3", null, "View"),
       check("Facts first: blur the article until I ask", "factsFirst", apply),

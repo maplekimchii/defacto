@@ -32,6 +32,7 @@ SYSTEM = (
     "show it (the shortest span that carries the bias, copied character for character). For each also give: "
     "why, at most 12 plain words on what makes it biased; "
     "neutral, a rewording of exactly those words that fits the sentence in their place and keeps every fact "
+    "(read the sentence with your replacement in it: it must still be a complete, grammatical sentence) "
     "(an empty string when the fix is to delete a loaded modifier such as 'radical' or 'so-called'; null when "
     "no rewording is possible without changing the facts, when the words are inside a quotation, or when "
     "the type is identity_detail or unsupported_claim; never a different description of your own, and never the same words); "

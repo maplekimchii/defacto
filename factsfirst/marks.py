@@ -17,6 +17,10 @@ def _neutral(text: str, start: int, neutral: str | None, types: list[dict]) -> s
     if neutral is None or neutral.strip().lower() == text.lower() or NO_REWORD & {t["type"] for t in types}:
         return None
     neutral = neutral.strip()
+    # ponytail: word-count guard against a rewording that just chops a phrase and leaves a broken
+    # sentence ("has also proven to be effective" -> "has also"); a grammar check if this misfires.
+    if neutral and len(text.split()) >= 4 and len(neutral.split()) * 2 < len(text.split()):
+        return None
     if start == 0:  # sentence start: keep the capital; deleting the first word would need one too
         return neutral[:1].upper() + neutral[1:] if neutral else None
     return neutral

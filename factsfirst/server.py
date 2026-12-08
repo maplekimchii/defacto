@@ -17,6 +17,7 @@ import nltk
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from factsfirst import coverage
 from factsfirst.biases import BIAS_TYPES
 from factsfirst.jev import JevEngine, JevError
 from factsfirst.marks import build_marks, rating
@@ -157,3 +158,32 @@ def analyze(req: AnalyzeRequest) -> dict:
         "rating": rating(out_sentences),
         "seconds": round(time.time() - t0, 2),
     }
+
+
+class CoverageRequest(BaseModel):
+    title: str = ""
+    text: str
+    url: str = ""
+    compare_url: str | None = None  # the reader pasted an article to compare with: skip the search
+    query: str = ""  # search words; the neutral headline when there is one
+
+
+@app.post("/coverage")
+def other_coverage(req: CoverageRequest) -> dict:
+    """The same story at other outlets, and which claims each reports. Fails soft: a message, never a 500."""
+    empty = {"articles": [], "shared": [], "only_here": [], "not_here": []}
+    try:
+        if req.compare_url:
+            article = coverage.fetch_article(req.compare_url)
+            if not article:
+                return {**empty, "message": "Could not read that page as an article."}
+            others = [coverage.labelled(article)]
+        else:
+            others = coverage.gather(" ".join((req.query or req.title).split()[:12]), req.url)
+        if not others:
+            return {**empty, "message": "No other coverage found."}
+        out = coverage.compare({"title": req.title, "text": req.text, "url": req.url}, others)
+    except Exception as e:  # search blocked, Claude down, bad JSON
+        log.warning("coverage failed: %s", e)
+        return {**empty, "message": "Other coverage is unavailable right now."}
+    return out if out["articles"] else {**out, "message": "Found other articles, but none on the same event."}

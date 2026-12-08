@@ -15,6 +15,7 @@ dependencies = [
     "uvicorn",
     "anthropic",
     "pandas",
+    "trafilatura>=2.4.0",
 ]
 
 [dependency-groups]

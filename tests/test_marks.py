@@ -95,3 +95,11 @@ def test_model_word_claude_judged_neutral_is_not_marked():
     assert len(build_marks(S, words, [], [])) == 2  # without Claude the model's words all stay
     quoted = [LoadedWord("slammed", 23, 30, 0.4, quoted=True)]
     assert len(build_marks(S, quoted, [], [(20, 40)], llm=True)) == 1  # quoted words were never sent to Claude
+
+
+def test_a_replacement_that_cuts_a_phrase_short_is_dropped():
+    s = "She has also proven to be an effective politician."
+    cut = ai("has also proven to be an effective politician", "opinion_as_fact", sentence=s, neutral="has also")
+    assert build_marks(s, [], [cut], [])[0]["neutral"] is None
+    kept = ai("has also proven to be an effective politician", "opinion_as_fact", sentence=s, neutral="has also won several elections")
+    assert build_marks(s, [], [kept], [])[0]["neutral"] == "has also won several elections"
