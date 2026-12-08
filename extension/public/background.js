@@ -3,7 +3,7 @@
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: "ff-selection", title: "Analyze selection with Facts First", contexts: ["selection"] });
+  chrome.contextMenus.create({ id: "ff-selection", title: "Analyze selection with defacto", contexts: ["selection"] });
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {

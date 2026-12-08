@@ -1,4 +1,4 @@
-"""Facts First analyze server.
+"""defacto analyze server.
 
     uv run uvicorn factsfirst.server:app --port 8000
 """
@@ -49,7 +49,7 @@ async def lifespan(app: FastAPI):
 
 
 log = logging.getLogger("factsfirst")
-app = FastAPI(title="Facts First", lifespan=lifespan)
+app = FastAPI(title="defacto", lifespan=lifespan)
 
 
 class AnalyzeRequest(BaseModel):

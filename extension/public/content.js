@@ -1,4 +1,4 @@
-// Facts First content script: extracts the article, and mirrors the panel's result onto
+// defacto content script: extracts the article, and mirrors the panel's result onto
 // the page (loaded-word highlights, neutral wording, facts-first blur, scroll to sentence).
 // Loaded with vendor/Readability.js and textmap.js; may be injected twice, so guard.
 if (!window.__factsFirst) {

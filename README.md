@@ -1,4 +1,4 @@
-# Facts First
+# defacto
 
 A Chrome side panel that reads the news article in the current tab and shows, before
 the article itself: the claims it makes, how much of it is opinion, which sentences use
@@ -40,7 +40,7 @@ cd extension && npm install && npm run build
 ```
 
 In Chrome: `chrome://extensions`, Developer mode on, "Load unpacked", pick `extension/dist`.
-Open an article, click the Facts First icon. Right-click selected text, "Analyze selection",
+Open an article, click the defacto icon. Right-click selected text, "Analyze selection",
 for pages where extraction fails (paywalls, odd layouts); or paste text in the panel.
 
 Without a Claude key the panel shows the classifier view only (no claims,

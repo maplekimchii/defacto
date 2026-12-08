@@ -170,7 +170,7 @@ export function App() {
       header={
         <LayoutHeader hasDivider>
           <HStack gap={2} vAlign="center" hAlign="between" paddingInline={4} paddingBlock={3}>
-            <Heading level={1} type="display-3">Facts First</Heading>
+            <Heading level={1} type="display-3">defacto</Heading>
             <SegmentedControl label="Classifier" size="sm" value={engine} onChange={switchEngine}>
               <SegmentedControlItem value="local" label="Local" />
               <SegmentedControlItem value="jev" label="Jev" />

@@ -1,7 +1,7 @@
 [project]
 name = "factsfirst"
 version = "0.1.0"
-description = "Facts First: news article analyzer server for the Facts First browser extension."
+description = "defacto: news article analyzer server for the defacto browser extension."
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "torch==2.4.1",
