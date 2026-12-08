@@ -29,9 +29,11 @@ override with `NEWSCHECKER_DIR`.
 
 ```bash
 # server (port 8000; first call loads models, ~7 s)
-export ANTHROPIC_API_KEY=...     # optional: claims, neutral headline and wording
-export TYPESAFE_API_KEY=...      # optional: Jev engine
-uv run uvicorn factsfirst.server:app --port 8000
+# keys go in .env (git-ignored), both optional:
+#   OPENROUTER_API_KEY=...   Claude via OpenRouter: claims, neutral headline and wording
+#                            (ANTHROPIC_API_KEY also works and takes priority)
+#   TYPESAFE_API_KEY=...     Jev engine
+uv run --env-file .env uvicorn factsfirst.server:app --port 8000
 
 # extension
 cd extension && npm install && npm run build
@@ -41,7 +43,7 @@ In Chrome: `chrome://extensions`, Developer mode on, "Load unpacked", pick `exte
 Open an article, click the Facts First icon. Right-click selected text, "Analyze selection",
 for pages where extraction fails (paywalls, odd layouts); or paste text in the panel.
 
-Without `ANTHROPIC_API_KEY` the panel shows the classifier view only (no claims,
+Without a Claude key the panel shows the classifier view only (no claims,
 "Neutral wording" disabled). Without `TYPESAFE_API_KEY` the Jev switch falls back to local
 with a notice.
 
@@ -50,8 +52,8 @@ with a notice.
 ```bash
 uv run pytest                       # server
 cd extension && npm test            # text mapping
-TYPESAFE_API_KEY=... uv run python -m factsfirst.baseline --engine jev --criteria types    # or plain
-ANTHROPIC_API_KEY=... uv run python -m factsfirst.baseline --engine claude --criteria types
+uv run --env-file .env python -m factsfirst.baseline --engine jev --criteria types    # or plain
+uv run --env-file .env python -m factsfirst.baseline --engine claude --criteria types
 ```
 
 ## Limits

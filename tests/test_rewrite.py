@@ -47,3 +47,16 @@ def test_quoted_loaded_words_are_not_sent_for_rewording():
 def test_parse_rewrite_reads_sourcing():
     raw = '{"headline": "H", "claims": [], "neutral": [], "bias": [], "sourcing": {"one_sided": false, "summary": "Quotes both parties."}}'
     assert parse_rewrite(raw, ["A."]).sourcing == {"one_sided": False, "summary": "Quotes both parties."}
+
+
+def test_openrouter_key_routes_claude_through_the_gateway(monkeypatch):
+    from factsfirst import rewrite
+
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    assert not rewrite.has_key() and rewrite.gateway() == {}
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    assert rewrite.has_key()
+    assert rewrite.gateway() == {"base_url": "https://openrouter.ai/api", "auth_token": "k"}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    assert rewrite.gateway() == {}

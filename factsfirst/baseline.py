@@ -3,7 +3,7 @@ opinion (263, 'unknown' dropped). `--criteria` is the A/B: the one-line definiti
 ("plain") against the list of bias types in biases.py ("types").
 
     python -m factsfirst.baseline --engine jev --criteria types      # needs TYPESAFE_API_KEY
-    python -m factsfirst.baseline --engine claude --criteria plain   # needs ANTHROPIC_API_KEY
+    python -m factsfirst.baseline --engine claude --criteria plain   # needs OPENROUTER_API_KEY or ANTHROPIC_API_KEY
 
 Skips (exit 0) without the key. Raw replies are cached in results/raw/ so reruns are free.
 The summary matches newsChecker's baseline_llm JSON (model, n, metrics, classification_report,
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[baseline] TYPESAFE_API_KEY not set — skipping.", file=sys.stderr)
         return 0
     if args.engine == "claude" and not has_key():
-        print("[baseline] ANTHROPIC_API_KEY not set — skipping.", file=sys.stderr)
+        print("[baseline] OPENROUTER_API_KEY / ANTHROPIC_API_KEY not set — skipping.", file=sys.stderr)
         return 0
 
     sys.path.insert(0, str(NEWSCHECKER_DIR))

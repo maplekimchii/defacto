@@ -154,8 +154,15 @@ def parse_rewrite(raw: str, sentences: list[str]) -> Rewrite:
     )
 
 
+def gateway() -> dict:
+    """Client options that send Claude calls through OpenRouter; {} when an Anthropic key is set."""
+    key = os.environ.get("OPENROUTER_API_KEY")
+    direct = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
+    return {"base_url": "https://openrouter.ai/api", "auth_token": key} if key and not direct else {}
+
+
 def has_key() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"))
+    return bool(os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("OPENROUTER_API_KEY"))
 
 
 def rewrite(title: str, sentences: list[str], labels: list[Labels], loaded: dict[int, list[LoadedWord]]) -> Rewrite | None:
@@ -170,15 +177,17 @@ def _call(system: str, messages: list[dict], schema: dict) -> str | None:
     """Structured-output call; None when Claude refuses."""
     import anthropic
 
-    client = anthropic.Anthropic(timeout=30, max_retries=1)
+    gw = gateway()
+    client = anthropic.Anthropic(timeout=30, max_retries=1, **gw)
+    # Server-side fallback is Anthropic-only; OpenRouter rejects the request with it.
+    fallback = {} if gw else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
     resp = client.beta.messages.create(
         model=MODEL,
         max_tokens=16000,
         system=system,
         messages=messages,
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",
+        **fallback,
     )
     if resp.stop_reason == "refusal":
         return None

@@ -5,12 +5,12 @@ Binary: 312 sentences. Opinion: 263 (49 rows labelled `unknown` dropped).
 
 | Task | Metric | Local (DeBERTa-v3-base) | Jev, plain | Jev, bias types | Claude, plain | Claude, bias types |
 |---|---|---|---|---|---|---|
-| Biased vs non-biased | macro F1 | **0.857** | pending key | pending key | pending key | pending key |
-| | biased F1 | 0.873 | | | | |
-| | accuracy | 0.859 | | | | |
-| Factual / somewhat / opinionated | macro F1 | **0.757** | pending key | pending key | n/a | n/a |
+| Biased vs non-biased | macro F1 | 0.857 | 0.873 | 0.860 | 0.851 | 0.858 |
+| | biased F1 | 0.873 | 0.888 | 0.878 | 0.865 | 0.871 |
+| | accuracy | 0.859 | 0.875 | 0.862 | 0.853 | 0.859 |
+| Factual / somewhat / opinionated | macro F1 | **0.757** | 0.681 | 0.683 | n/a | n/a |
 | | F1 factual / somewhat / opinionated | 0.860 / 0.628 / 0.781 | | | | |
-| | accuracy | 0.776 | | | | |
+| | accuracy | 0.776 | 0.684 | 0.688 | n/a | n/a |
 
 "plain" defines bias in one line (loaded language, partisan framing, dismissive labels,
 emotional appeals). "bias types" defines it with the six types in `factsfirst/biases.py`
@@ -24,8 +24,14 @@ Local binary model: `models/exp1_binary` (matches newsChecker's
 `models/exp2_opinion/checkpoint-393` (epoch 3; full training ran out of memory on MPS).
 Threshold for "biased": probability ≥ 0.5.
 
-To fill the columns: `uv run python -m factsfirst.baseline --engine jev|claude --criteria plain|types`
-with `TYPESAFE_API_KEY` or `ANTHROPIC_API_KEY` set (writes `results/baseline_<engine>_<criteria>_<timestamp>.json`;
+Jev is `jev-1.13.0`; Claude is `claude-opus-5-5` through OpenRouter; both run 2026-12-08 with no
+training on BABE. On binary bias the three engines tie: with 312 sentences a gap under about
+0.04 is noise. The bias-type list does not change the score (Jev −0.013, Claude +0.007). On
+opinion labels the local model leads Jev by 0.07. BABE is public, so Jev or Claude may have
+seen it in training.
+
+To rerun: `uv run --env-file .env python -m factsfirst.baseline --engine jev|claude --criteria plain|types`
+(writes `results/baseline_<engine>_<criteria>_<timestamp>.json`;
 raw replies cached in `results/raw/`).
 
 ## Outlet holdout (does the binary model learn outlets instead of bias?)

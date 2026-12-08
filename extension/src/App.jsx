@@ -247,7 +247,7 @@ export function App() {
                 value={neutralWording}
                 onChange={setNeutralWording}
                 isDisabled={!keys.llm}
-                disabledMessage="Needs an Anthropic key on the server (ANTHROPIC_API_KEY)."
+                disabledMessage="Needs a Claude key on the server (OPENROUTER_API_KEY in .env)."
               />
             </VStack>
           </LayoutFooter>
@@ -323,7 +323,7 @@ function Result({ result, hasLlm, onScroll }) {
             <Banner
               status="info"
               title={hasLlm ? "No claims returned" : "Claims need an Anthropic key"}
-              description={hasLlm ? undefined : "Set ANTHROPIC_API_KEY where the server runs. The classifier results below work without it."}
+              description={hasLlm ? undefined : "Set OPENROUTER_API_KEY in .env where the server runs. The classifier results below work without it."}
             />
           )}
         </VStack>

@@ -4,3 +4,4 @@ __pycache__/
 results/raw/
 *.egg-info/
 .pytest_cache/
+.env

@@ -22,6 +22,7 @@ class StubHighlighter:
 def client(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     server.app.state.local = StubEngine()
     server.app.state.highlighter = StubHighlighter()
     with TestClient(server.app) as c:
