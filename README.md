@@ -8,7 +8,7 @@ article leans, what other outlets reported that this article did not, how the le
 shows its subject, and your own 1 to 5 bias rating next to defacto's. On X, "Scan posts"
 marks loaded wording in posts (experimental).
 
-**Four views in the app.** Today: a feed of story cards, each teased with what only one outlet (failing that, only one side's outlets) reported; the top stories are rewritten ahead of the reader and the feed pulls itself again when 30 minutes old. Read: the story rewritten in full from up to 12 outlets, supported facts first, with every outlet covering it listed (tap one to read its own article in the app); a five-step slider rewords the same facts as a left- or right-leaning outlet would (four extra Claude calls per story, saved with the rewrite); a switch tints each sentence by which side's outlets reported it, without moving the text. Chart: left-right lean against loaded wording (the share of an outlet's own sentences the local model flags), or against opinion (the share the second local model does not label factual), or economic against social lean. Your feeds: which outlets' headlines Google News, X, Reddit and other personalised feeds put on the reader's screen (noted by the extension's `served.js`), against what the outlets published by RSS.
+**Four views in the app.** Today: a feed of story cards, each teased with what only one outlet (failing that, only one side's outlets) reported; the top stories are rewritten ahead of the reader and the feed pulls itself again when 30 minutes old. Read: the story rewritten in full from up to 12 outlets, supported facts first, with every outlet covering it listed (tap one to read its own article in the app); a five-step slider rewords the same facts as a left- or right-leaning outlet would (four extra Claude calls per story, saved with the rewrite); a switch tints each sentence by which side's outlets reported it, without moving the text. Chart: left-right lean against loaded wording (the share of an outlet's own sentences the local model flags), or against opinion (the share the second local model does not label factual), or economic against social lean, or all three in a 3D view that turns (economic across, social in depth, loaded wording up). Your feeds: which outlets' headlines Google News, X, Reddit and other personalised feeds put on the reader's screen (noted by the extension's `served.js`), against what the outlets published by RSS.
 
 **In the app** (`http://localhost:8000/app`): stories several outlets are covering right now
 (from the outlets' own RSS feeds), any story as one neutral brief in which every sentence
@@ -37,7 +37,7 @@ is a switchable second engine, and the evaluation baseline (`RESULTS.md`).
   and flip tests), `photo.py` (lead photo), `outlets.json` (outlet table with feeds),
   `baseline.py` and `leancheck.py` (evaluation).
 - `extension/`: MV3 extension and the app. Side panel (`src/App.jsx`) and app
-  (`src/DefactoApp.jsx`, `src/LeanChart.jsx`) in React + Astryx; content script, on-page UI,
+  (`src/DefactoApp.jsx`, `src/LeanChart.jsx`, `src/LeanChart3D.jsx`) in React + Astryx; content script, on-page UI,
   text mapping and Readability in `public/`.
 - `docs/`: design spec and plan. `RESULTS.md`: scores.
 

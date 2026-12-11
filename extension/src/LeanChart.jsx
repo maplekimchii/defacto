@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { placeLabels, spread } from "./brief.js";
 
-const LEAN_COLOR = {
+export const LEAN_COLOR = {
   left: "var(--color-data-categorical-blue)",
   centre: "var(--color-data-neutral)",
   right: "var(--color-data-categorical-red)",

@@ -24,6 +24,7 @@ import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AXES, LeanChart } from "./LeanChart.jsx";
+import { LeanChart3D } from "./LeanChart3D.jsx";
 import { leanWords, nextStory, paragraphs, phraseMarks, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
 
 const API = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
@@ -504,9 +505,11 @@ function Chart() {
   if (!data) return <Loading label="Loading the chart…" />;
   if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
   const { reader, articles } = data;
-  const axes = AXES[mode];
-  const outlets = plottable(data.outlets, axes.x, axes.y);
-  const you = reader && reader[axes.x] != null && reader[axes.y] != null ? reader : null;
+  const solid = mode === "solid"; // all three at once, in 3D
+  const axes = solid ? { ...AXES.compass, about: "Three readings at once: economic lean across, social lean in depth, and up, the share of an outlet's own sentences that defacto's bias model flags as loaded. Drag sideways to turn it." } : AXES[mode];
+  const whole = (o) => !solid || o.loaded != null;
+  const outlets = plottable(data.outlets, axes.x, axes.y).filter(whole);
+  const you = reader && reader[axes.x] != null && reader[axes.y] != null && whole(reader) ? reader : null;
   const thin = data.outlets.filter((o) => !outlets.includes(o)).map((o) => o.outlet);
   return (
     <VStack gap={0}>
@@ -516,12 +519,17 @@ function Chart() {
             <Heading level={2}>Where outlets write from, and where you read</Heading>
             <Text type="supporting" color="secondary">{axes.about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements.</Text>
           </VStack>
-          <SegmentedControl label="What the chart shows" size="sm" value={mode} onChange={setMode}>
-            <SegmentedControlItem value="loaded" label="Lean and loaded wording" />
-            <SegmentedControlItem value="opinion" label="Lean and opinion" />
-            <SegmentedControlItem value="compass" label="Economic and social lean" />
-          </SegmentedControl>
-          {outlets.length ? <LeanChart outlets={outlets} reader={you} axes={axes} /> : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
+          <HStack style={{ overflowX: "auto", scrollbarWidth: "none" }}>
+            <VStack style={{ flex: "none" }}>
+              <SegmentedControl label="What the chart shows" size="sm" value={mode} onChange={setMode}>
+                <SegmentedControlItem value="loaded" label="Lean and loaded wording" />
+                <SegmentedControlItem value="opinion" label="Lean and opinion" />
+                <SegmentedControlItem value="compass" label="Economic and social lean" />
+                <SegmentedControlItem value="solid" label="All three, in 3D" />
+              </SegmentedControl>
+            </VStack>
+          </HStack>
+          {outlets.length ? (solid ? <LeanChart3D outlets={outlets} reader={you} /> : <LeanChart outlets={outlets} reader={you} axes={axes} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
           {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
           {reader
             ? <Text>{`Your dot is the average of ${reader.scored} article${reader.scored === 1 ? "" : "s"} you read that showed a lean (${reader.n} read in all).`}</Text>
