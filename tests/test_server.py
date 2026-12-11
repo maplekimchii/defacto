@@ -155,4 +155,4 @@ def test_article_route_returns_the_article_analyzed_and_grouped_in_its_paragraph
     assert body["paragraphs"] == [[1, 2], [3]]
     assert body["analysis"]["sentences"][2]["loaded"][0]["word"] == "reckless"
     monkeypatch.setattr(coverage, "fetch_article", lambda url: None)
-    assert "could not read" in client.post("/article", json={"url": "https://www.foxnews.com/a"}).json()["message"].lower()
+    assert "could not read" in client.post("/article", json={"url": "https://www.foxnews.com/unread"}).json()["message"].lower()  # /a is kept from the first read

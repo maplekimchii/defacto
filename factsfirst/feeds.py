@@ -201,6 +201,23 @@ def story_for(url: str) -> list[dict]:
     return []
 
 
+def _firsts(members: list[dict]) -> list[dict]:
+    """One article per outlet, the first of each: what a story's rewrite is built from."""
+    seen: set[str] = set()
+    return [m for m in members if not (m["outlet"] in seen or seen.add(m["outlet"]))][:coverage.MAX_ARTICLES]
+
+
+def story_urls(url: str) -> list[str]:
+    """The links the feed's story holding this article is rewritten from; [] when it is in no story.
+    A pasted link then opens the same saved rewrite as the story's card."""
+    f = feed()
+    for s in f["stories"]:
+        members = [f["items"][n] for n in s["items"]]
+        if any(_bare(m["url"]) == _bare(url) for m in members):
+            return [m["url"] for m in _firsts(members)]
+    return []
+
+
 def brief_key(urls: list[str]) -> str:
     return "\n".join(sorted(urls))
 
@@ -209,8 +226,7 @@ def card(story: dict, members: list[dict], briefs: dict) -> dict:
     """A story as the feed shows it: one link per outlet (what its rewrite is built from), how many
     left, centre and right outlets cover it, and, once its rewrite is saved, the neutral headline,
     the opening sentence and the first claim only one outlet reported."""
-    seen: set[str] = set()
-    firsts = [m for m in members if not (m["outlet"] in seen or seen.add(m["outlet"]))][:coverage.MAX_ARTICLES]
+    firsts = _firsts(members)
     out = {
         "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": [m["url"] for m in firsts],
         "image": next((m["image"] for m in members if m.get("image")), None), "at": max(m["at"] or 0 for m in members),

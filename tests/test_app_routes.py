@@ -181,3 +181,23 @@ def test_loaded_share_counts_flagged_sentences_and_skips_quotes_and_short_texts(
     text = "The radical plan passed. It costs two billion. The vote was close. Four members were absent. It starts in May.\n\"This radical plan is a disaster for every family in the country,\" she said."
     assert server.loaded_share(text, flag) == 0.2  # one of five; the quoted sentence is the speaker's
     assert server.loaded_share("Too short. To say.", flag) is None
+
+
+def test_a_link_to_an_article_in_a_feed_story_opens_that_storys_saved_rewrite(client, monkeypatch):
+    items = [{"url": "https://www.cnn.com/a?x=1", "outlet": "CNN", "title": "a"}, {"url": "https://www.cnn.com/a2", "outlet": "CNN", "title": "a2"},
+             {"url": "https://www.foxnews.com/b", "outlet": "Fox News", "title": "b"}]
+    monkeypatch.setattr(feeds, "feed", lambda: {"at": 1, "items": items, "stories": [{"title": "A", "items": [0, 1, 2]}]})
+    assert feeds.story_urls("https://www.cnn.com/a2") == ["https://www.cnn.com/a?x=1", "https://www.foxnews.com/b"]  # one per outlet
+    assert feeds.story_urls("https://www.cnn.com/other") == []
+    feeds._save("briefs.json", {feeds.brief_key(feeds.story_urls("https://www.cnn.com/a2")): {"headline": "Saved", "articles": [], "sentences": []}})
+    monkeypatch.setattr(coverage, "fetch_article", lambda url: pytest.fail("read again"))
+    assert client.post("/brief", json={"url": "https://www.cnn.com/a#top"}).json()["headline"] == "Saved"
+
+
+def test_article_route_gives_the_text_at_once_when_asked_quick(client, monkeypatch):
+    server.ARTICLES.clear()
+    text = "\n".join(["One two three four five. Six seven eight nine ten."] * 20)
+    monkeypatch.setattr(coverage, "fetch_article", lambda url: {"title": "T", "text": text, "url": url, "image": None})
+    monkeypatch.setattr(server, "analyze", lambda req: pytest.fail("analyzed"))
+    body = client.post("/article", json={"url": "https://www.cnn.com/a", "quick": True}).json()
+    assert body["quick"] and body["paragraphs"][0] == [0, 1] and body["analysis"]["sentences"][0] == {"text": "One two three four five.", "marks": []}

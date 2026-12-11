@@ -1,20 +1,6 @@
 import assert from "node:assert";
 import test from "node:test";
-import { groupSentences, leanWords, uniqueOutlets } from "./brief.js";
-
-test("counts sentences every outlet reports and sentences only one reports", () => {
-  const brief = { articles: [{}, {}, {}], sentences: [{ sources: [0, 1, 2] }, { sources: [1] }, { sources: [0, 2] }, { sources: [2] }] };
-  assert.deepEqual(groupSentences(brief), { shared: 1, single: 2 });
-});
-
-test("with one article nothing counts as 'only one outlet'", () => {
-  assert.deepEqual(groupSentences({ articles: [{}], sentences: [{ sources: [0] }] }), { shared: 1, single: 0 });
-});
-
-test("keeps the first article of each outlet", () => {
-  const got = uniqueOutlets([{ outlet: "CNN", url: "a" }, { outlet: "Fox News", url: "b" }, { outlet: "CNN", url: "c" }]);
-  assert.deepEqual(got.map((a) => a.url), ["a", "b"]);
-});
+import { leanWords } from "./brief.js";
 
 test("puts a lean estimate in words", () => {
   assert.equal(leanWords({ label: "left" }), "leans left");
@@ -58,14 +44,7 @@ test("needs three rated articles, and says nothing for a lean with one article o
   assert.deepEqual(ratingPattern([{ label: "left", yours: 3, defacto: 3 }, { label: "left", yours: 3, defacto: 3 }, { label: "right", yours: 1, defacto: 5 }]), []);
 });
 
-import { outletStats } from "./brief.js";
-
-test("counts, for each outlet, the sentences it reported and the ones only it reported", () => {
-  const brief = { articles: [{ outlet: "A" }, { outlet: "B" }], sentences: [{ sources: [0, 1] }, { sources: [0] }, { sources: [0] }, { sources: [1] }] };
-  assert.deepEqual(outletStats(brief), [{ reported: 3, only: 2 }, { reported: 2, only: 1 }]);
-});
-
-import { paragraphs, segments, storyImage } from "./brief.js";
+import { paragraphs, segments } from "./brief.js";
 
 test("paragraphs groups a brief's sentences by their paragraph number", () => {
   const s = [{ text: "a", para: 0 }, { text: "b", para: 0 }, { text: "c", para: 1 }, { text: "d" }];
@@ -77,11 +56,6 @@ test("segments cuts a sentence into plain and marked pieces, skipping overlaps",
   assert.deepEqual(segments("A reckless claim.", marks).map((p) => [p.text, !!p.mark]),
     [["A ", false], ["reckless", true], [" cl", false], ["ai", true], ["m.", false]]);
   assert.deepEqual(segments("Plain.", []), [{ text: "Plain.", mark: null }]);
-});
-
-test("storyImage is the first picture among a story's articles", () => {
-  assert.equal(storyImage([{ image: null }, { image: "b.jpg" }, { image: "c.jpg" }]), "b.jpg");
-  assert.equal(storyImage([{}]), null);
 });
 
 import { spread } from "./brief.js";

@@ -276,19 +276,27 @@ def set_settings(req: Settings) -> dict:
 
 class ArticleRequest(BaseModel):
     url: str
+    quick: bool = False  # the text only, at once; the app asks again for the marks
+
+
+ARTICLES: dict[str, dict] = {}  # url -> article read for the app; ponytail: grows until restart, LRU if a session runs for days
 
 
 @app.post("/article")
 def read_article(req: ArticleRequest) -> dict:
     """One outlet's article for reading inside the app: its text analyzed like a page, grouped in its own paragraphs."""
     try:
-        art = coverage.fetch_article(req.url)
+        art = ARTICLES.get(req.url) or coverage.fetch_article(req.url)
     except Exception as e:
         log.warning("article failed: %s", e)
         art = None
     if not art:
         return {"message": "Could not read that page as an article."}
-    analysis = analyze(AnalyzeRequest(title=art["title"], text=art["text"]))
+    ARTICLES[req.url] = art
+    if req.quick:
+        analysis = {"sentences": [{"text": s, "marks": []} for s in split_sentences(art["text"])[:MAX_SENTENCES]]}
+    else:
+        analysis = analyze(AnalyzeRequest(title=art["title"], text=art["text"]))
     paragraphs, n = [], 0
     for line in art["text"].splitlines():
         count = len(split_sentences(line))
@@ -297,7 +305,7 @@ def read_article(req: ArticleRequest) -> dict:
         # The page's own furniture is not the article: its repeated headline, "- Published", a byline stub.
         if ids and line.strip() != art["title"].strip() and len(line.split()) >= 4:
             paragraphs.append(ids)
-    return {"article": {k: v for k, v in coverage.labelled(art).items() if k != "text"}, "analysis": analysis, "paragraphs": paragraphs}
+    return {"article": {k: v for k, v in coverage.labelled(art).items() if k != "text"}, "analysis": analysis, "paragraphs": paragraphs, "quick": req.quick}
 
 
 class PhotoRequest(BaseModel):
@@ -366,8 +374,13 @@ def delete_history() -> dict:
 
 
 class BriefRequest(BaseModel):
-    url: str = ""  # one article: other outlets are searched for
+    url: str = ""  # one article: its story in the feed, else other outlets are searched for
     urls: list[str] = []  # a story from the feed: these articles, no search
+
+
+def _story(req: BriefRequest) -> BriefRequest:
+    """A link to an article that is in a feed story asks for that story: one rewrite, however it was opened."""
+    return req if req.urls or not req.url else BriefRequest(url=req.url, urls=feeds.story_urls(req.url))
 
 
 def _with_others(out: dict, urls: list[str]) -> dict:
@@ -382,6 +395,7 @@ def _with_others(out: dict, urls: list[str]) -> dict:
 def brief(req: BriefRequest) -> dict:
     """One neutral brief from several outlets' articles, each sentence with who reported it."""
     # A story is written once: the saved copy makes it the same on every visit.
+    req = _story(req)
     key = feeds.brief_key(req.urls or [req.url])
     saved = feeds._load("briefs.json", {})
     if key in saved:
@@ -413,6 +427,7 @@ MIN_SLANT = 5  # a brief shorter than this is a stub: nothing to reframe
 @app.post("/brief/slants")
 def brief_slants(req: BriefRequest) -> dict:
     """The saved brief as left- and right-leaning outlets would word it (coverage.SLANTS). Written once, then saved with the brief."""
+    req = _story(req)
     key = feeds.brief_key(req.urls or [req.url])
     saved = feeds._load("briefs.json", {}).get(key)
     if not saved or len(saved["sentences"]) < MIN_SLANT:

@@ -1,17 +1,4 @@
 // Pure helpers for the app's views.
-export function groupSentences(brief) {
-  const all = brief.articles.length;
-  return {
-    shared: brief.sentences.filter((s) => s.sources.length === all).length,
-    single: all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).length : 0,
-  };
-}
-
-export function uniqueOutlets(articles) {
-  const seen = new Set();
-  return articles.filter((a) => !seen.has(a.outlet) && seen.add(a.outlet));
-}
-
 export const leanWords = (lean) => (lean.label === "centre" ? "no clear lean" : `leans ${lean.label}`);
 
 // Dots that overlap are pushed apart until each pair is `min` apart: several outlets share the same
@@ -81,13 +68,6 @@ export function ratingPattern(articles) {
   });
 }
 
-// Per outlet, in the brief's article order: sentences it reported, and sentences only it reported.
-export const outletStats = (brief) =>
-  brief.articles.map((_, n) => ({
-    reported: brief.sentences.filter((s) => s.sources.includes(n)).length,
-    only: brief.sentences.filter((s) => s.sources.length === 1 && s.sources[0] === n).length,
-  }));
-
 // A brief's sentences grouped into its paragraphs (`para`); a sentence without one joins the first.
 export const paragraphs = (sentences) => {
   const out = [];
@@ -108,8 +88,6 @@ export const segments = (text, marks) => {
   if (at < text.length) out.push({ text: text.slice(at), mark: null });
   return out;
 };
-
-export const storyImage = (articles) => articles.find((a) => a.image)?.image || null;
 
 // Left, centre and right counts as whole percentages.
 export const shares = (split) => {

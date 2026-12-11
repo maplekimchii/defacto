@@ -65,8 +65,13 @@ export function DefactoApp() {
     return () => clearTimeout(t);
   }, [feed, loadFeed]);
 
-  const setView = (v) => {
-    history.replaceState(null, "", `#${v}`);
+  // The address keeps what is open, so a reload or a shared link comes back to the same story or article.
+  const address = (v, r) => {
+    const q = v === "read" && r ? r.request : {};
+    return q.article ? `article=${encodeURIComponent(q.article)}` : q.url || q.urls ? `read=${encodeURIComponent(q.url || q.urls[0])}` : v;
+  };
+  const setView = (v, r = reading) => {
+    history.replaceState(null, "", `#${address(v, r)}`);
     setViewState(v);
   };
   const read = (title, request) => {
@@ -76,8 +81,9 @@ export function DefactoApp() {
       try { localStorage.setItem("defacto.seen", JSON.stringify([...next].slice(-500))); } catch { /* private mode */ }
     }
     // An outlet's article opened from a story remembers the story, so the reader can go back to it.
-    setReading({ title, request, back: request.article && reading && !reading.request.article ? reading : null });
-    setView("read");
+    const next = { title, request, back: request.article && reading && !reading.request.article ? reading : null };
+    setReading(next);
+    setView("read", next);
     window.scrollTo(0, 0);
     document.querySelector("main")?.scrollTo?.(0, 0);
   };
@@ -401,7 +407,10 @@ function Article({ reading, onRead }) {
     const my = ++seq.current;
     setData(null);
     setLean(null);
-    api("/article", { url }).then((d) => my === seq.current && setData(d)).catch(() => my === seq.current && setData({ message: "The defacto server isn't running." }));
+    // The text first, so reading starts at once; the marks follow when the analysis is done.
+    const show = (d) => my === seq.current && setData((old) => (d.message && old && !old.message ? { ...old, quick: false } : d));
+    api("/article", { url, quick: true }).then(show).catch(() => my === seq.current && setData({ message: "The defacto server isn't running." }))
+      .then(() => api("/article", { url })).then(show).catch(() => {});
     // An article the reader opened: estimate its lean and add it to their history.
     api("/lean", { url }).then((l) => my === seq.current && setLean(l)).catch(() => {});
   }, [url]);
@@ -430,7 +439,7 @@ function Article({ reading, onRead }) {
           </VStack>
           {article.image && <Photo src={article.image} ratio={16 / 9} />}
           <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
-            <Switch label={`Mark loaded wording (${count})`} size="sm" value={marks} onChange={setMarks} />
+            <Switch label={data.quick ? "Marking loaded wording…" : `Mark loaded wording (${count})`} size="sm" value={marks} onChange={setMarks} isDisabled={data.quick} />
             {!reading.back && <Button size="sm" label="Read the rewrite from several outlets" onClick={() => onRead(article.title, { url })} />}
           </HStack>
           {data.paragraphs.map((ids, i) => (
