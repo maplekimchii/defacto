@@ -1,4 +1,4 @@
-// Outlets and the reader on two axes (AXES says which). Plain SVG; colours are Astryx tokens.
+// Outlets and the reader on two axes, each any of METRICS. Plain SVG; colours are Astryx tokens.
 import { useEffect, useRef, useState } from "react";
 import { placeLabels, spread } from "./brief.js";
 
@@ -12,30 +12,38 @@ const num = (v) => (v == null ? "no signal" : `${v > 0 ? "+" : ""}${v}`);
 
 const pct = (v) => (v == null ? "no signal" : `${Math.round(v * 100)}%`);
 
-// The two charts. `loaded`: left-right lean against how much loaded wording the writing has (defacto's own
-// model); the two say different things, where economic and social lean mostly move together.
-export const AXES = {
-  loaded: {
-    x: "tilt", y: "loaded", isShare: true, left: "← leans left", right: "leans right →", top: "↑ more loaded wording", bottom: "↓ plainer wording",
-    about: "Across: how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden. Up: the share of its own sentences (quotes left out) that defacto's bias model flags as loaded wording.",
-    tip: (d) => `lean ${num(d.tilt)} · ${pct(d.loaded)} of sentences loaded`,
-  },
-  opinion: {
-    x: "tilt", y: "opinion", isShare: true, left: "← leans left", right: "leans right →", top: "↑ more opinion", bottom: "↓ more plain fact",
-    about: "Across: how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden. Up: the share of its own sentences (quotes left out) that defacto's second model does not label factual.",
-    tip: (d) => `lean ${num(d.tilt)} · ${pct(d.opinion)} of sentences not plain fact`,
-  },
-  compass: {
-    x: "economic", y: "social", left: "← economic left", right: "economic right →", top: "↑ socially conservative", bottom: "↓ socially progressive",
-    about: "Each dot is the average lean of an outlet's recent articles on two axes, estimated by Claude from the text with outlet names hidden.",
-    tip: (d) => `economic ${num(d.economic)} · social ${num(d.social)}`,
-  },
+// What an axis can show. Lean readings run -2..2 around 0; a `share` runs up from 0.
+export const METRICS = {
+  tilt: { label: "Left-right lean", short: "lean", low: "leans left", high: "leans right", about: "how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden" },
+  economic: { label: "Economic lean", short: "economic", low: "economic left", high: "economic right", about: "lean on economic questions, estimated by Claude from the text with outlet names hidden" },
+  social: { label: "Social lean", short: "social", low: "socially progressive", high: "socially conservative", about: "lean on social questions, estimated by Claude from the text with outlet names hidden" },
+  loaded: { label: "Loaded wording", short: "loaded", share: true, low: "plainer wording", high: "more loaded wording", about: "the share of an outlet's own sentences (quotes left out) that defacto's bias model flags as loaded wording" },
+  opinion: { label: "Opinion", short: "opinion", share: true, low: "more plain fact", high: "more opinion", about: "the share of an outlet's own sentences (quotes left out) that defacto's second model does not label factual" },
 };
+// Ready-made charts: `x` runs across, `y` up, and `z`, when there is one, into the page (3D).
+export const PRESETS = [
+  { name: "Lean and loaded wording", x: "tilt", y: "loaded", z: null },
+  { name: "Lean and opinion", x: "tilt", y: "opinion", z: null },
+  { name: "Economic and social lean", x: "economic", y: "social", z: null },
+  { name: "3D", x: "economic", y: "loaded", z: "social" },
+];
+export const show = (key, v) => (METRICS[key].share ? pct(v) : num(v));
 
 // Half-width of a lean axis: the data's reach plus a margin, never less than 0.5 of the -2..2 scale.
 export const reach = (values) => Math.min(2, Math.max(0.5, ...values.map((v) => Math.abs(v ?? 0))) * 1.2);
 
-export function LeanChart({ outlets, reader, axes = AXES.compass }) {
+// The drawn range of each plotted reading: lean axes share one half-width, a share runs from 0 to just past its largest value.
+export function ranges(keys, dots) {
+  const r = reach(dots.flatMap((d) => keys.filter((k) => !METRICS[k].share).map((k) => d[k])));
+  return Object.fromEntries(keys.map((k) => [k, METRICS[k].share ? [0, Math.max(0.1, ...dots.map((d) => d[k] ?? 0)) * 1.15] : [-r, r]]));
+}
+export function ticks(key, [, high]) {
+  if (!METRICS[key].share) return [-2, -1, 1, 2].filter((t) => Math.abs(t) < high);
+  const step = high > 0.4 ? 0.1 : high > 0.16 ? 0.05 : 0.02;
+  return Array.from({ length: Math.floor(high / step) }, (_, i) => (i + 1) * step);
+}
+
+export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "social" }) {
   const [hot, setHot] = useState(null); // name of the dot under the pointer
   // Drawn at the size it is shown, so text stays 12px on a phone; a narrow chart is taller than wide.
   const box = useRef(null);
@@ -48,12 +56,13 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
   const H = Math.round(W < 600 ? W * 1.25 : W * 0.66);
   const PAD = W < 600 ? 44 : 64;
   const dots = reader ? [...outlets, reader] : outlets;
-  const share = !!axes.isShare; // the upright axis is a share from 0, not a lean around 0
-  const r = reach(dots.flatMap((d) => (share ? [d[axes.x]] : [d[axes.x], d[axes.y]])));
-  const top = share ? Math.max(0.1, ...dots.map((d) => d[axes.y] ?? 0)) * 1.15 : r;
-  const bottom = share ? 0 : -r;
-  const x = (v) => PAD + (((v ?? 0) + r) / (2 * r)) * (W - 2 * PAD);
-  const y = (v) => H - PAD - (((v ?? 0) - bottom) / (top - bottom)) * (H - 2 * PAD);
+  const mx = METRICS[xKey];
+  const my = METRICS[yKey];
+  const axes = { x: xKey, y: yKey, left: `← ${mx.low}`, right: `${mx.high} →`, top: `↑ ${my.high}`, bottom: `↓ ${my.low}`, tip: (d) => `${mx.short} ${show(xKey, d[xKey])} · ${my.short} ${show(yKey, d[yKey])}` };
+  const range = ranges([xKey, yKey], dots);
+  const along = ([low, high], v, size) => (((v ?? 0) - low) / (high - low)) * size;
+  const x = (v) => PAD + along(range[xKey], v, W - 2 * PAD);
+  const y = (v) => H - PAD - along(range[yKey], v, H - 2 * PAD);
   const all = [...outlets.map((o) => ({ ...o, name: o.outlet })), ...(reader ? [{ ...reader, name: "You", you: true }] : [])];
   // Outlets that share a rounded score would sit on one spot: nudge them apart, then label what fits.
   // Labels go to the outermost dots first, where there is room; the rest are named on hover.
@@ -64,9 +73,6 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
   order.forEach((i, k) => { names[i] = fitted[k]; });
 
   const quiet = { fill: "var(--color-text-secondary)", fontSize: 12 };
-  const ticks = [-2, -1, 1, 2].filter((t) => Math.abs(t) < r);
-  const step = top > 0.4 ? 0.1 : top > 0.16 ? 0.05 : 0.02;
-  const yTicks = share ? Array.from({ length: Math.floor(top / step) }, (_, i) => (i + 1) * step) : ticks;
   const legend = [["Left", LEAN_COLOR.left], ["Centre", LEAN_COLOR.centre], ["Right", LEAN_COLOR.right], ...(reader ? [["You", "var(--color-accent)"]] : [])];
   const gap = Math.min(120, (W - 2 * PAD) / legend.length);
   return (
@@ -78,20 +84,20 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
         </g>
       ))}
       <rect x={PAD} y={PAD} width={W - 2 * PAD} height={H - 2 * PAD} fill="var(--color-background-surface)" stroke="var(--color-border)" />
-      {ticks.map((t) => (
+      {ticks(xKey, range[xKey]).map((t) => (
         <g key={t}>
           <line x1={x(t)} y1={PAD} x2={x(t)} y2={H - PAD} stroke="var(--color-border)" strokeDasharray="3 5" />
-          <text x={x(t)} y={H - PAD + 18} textAnchor="middle" style={quiet}>{num(t)}</text>
+          <text x={x(t)} y={H - PAD + 18} textAnchor="middle" style={quiet}>{show(xKey, t)}</text>
         </g>
       ))}
-      {yTicks.map((t) => (
+      {ticks(yKey, range[yKey]).map((t) => (
         <g key={t}>
           <line x1={PAD} y1={y(t)} x2={W - PAD} y2={y(t)} stroke="var(--color-border)" strokeDasharray="3 5" />
-          <text x={PAD - 10} y={y(t) + 4} textAnchor="end" style={quiet}>{share ? pct(t) : num(t)}</text>
+          <text x={PAD - 10} y={y(t) + 4} textAnchor="end" style={quiet}>{show(yKey, t)}</text>
         </g>
       ))}
-      <line x1={x(0)} y1={PAD} x2={x(0)} y2={H - PAD} stroke="var(--color-border-emphasized)" />
-      {!share && <line x1={PAD} y1={y(0)} x2={W - PAD} y2={y(0)} stroke="var(--color-border-emphasized)" />}
+      {!mx.share && <line x1={x(0)} y1={PAD} x2={x(0)} y2={H - PAD} stroke="var(--color-border-emphasized)" />}
+      {!my.share && <line x1={PAD} y1={y(0)} x2={W - PAD} y2={y(0)} stroke="var(--color-border-emphasized)" />}
       <text x={PAD} y={H - PAD + 40} style={quiet}>{axes.left}</text>
       <text x={W - PAD} y={H - PAD + 40} textAnchor="end" style={quiet}>{axes.right}</text>
       <text x={W - PAD} y={PAD - 8} textAnchor="end" style={quiet}>{axes.top}</text>

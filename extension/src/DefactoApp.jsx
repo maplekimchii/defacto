@@ -13,6 +13,7 @@ import { Layout, LayoutContent, LayoutHeader } from "@astryxdesign/core/Layout";
 import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Section } from "@astryxdesign/core/Section";
+import { Selector } from "@astryxdesign/core/Selector";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Slider } from "@astryxdesign/core/Slider";
@@ -23,7 +24,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { VStack } from "@astryxdesign/core/VStack";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AXES, LeanChart } from "./LeanChart.jsx";
+import { LeanChart, METRICS, PRESETS } from "./LeanChart.jsx";
 import { LeanChart3D } from "./LeanChart3D.jsx";
 import { leanWords, nextStory, paragraphs, phraseMarks, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
 
@@ -498,18 +499,29 @@ const DOT_COLOR = { left: "var(--color-data-categorical-blue)", centre: "var(--c
 function Chart() {
   const [data, setData] = useState(null);
   const [settings, setSettings] = useState(null);
-  const [mode, setMode] = useState("loaded");
+  // Which reading goes on which axis; `z` (depth) is null for a flat chart. Kept between visits.
+  const [plot, setPlot] = useState(() => {
+    try { const kept = JSON.parse(localStorage.getItem("defacto.chart")); if (METRICS[kept.x] && METRICS[kept.y] && (kept.z == null || METRICS[kept.z])) return kept; } catch { /* nothing kept */ }
+    return PRESETS[0];
+  });
+  const choose = (next) => { setPlot(next); try { localStorage.setItem("defacto.chart", JSON.stringify(next)); } catch { /* private mode */ } };
   const load = useCallback(() => api("/chart").then(setData).catch(() => setData({ error: true })), []);
   useEffect(() => { load(); api("/settings").then(setSettings).catch(() => {}); }, [load]);
 
   if (!data) return <Loading label="Loading the chart…" />;
   if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
   const { reader, articles } = data;
-  const solid = mode === "solid"; // all three at once, in 3D
-  const axes = solid ? { ...AXES.compass, about: "Three readings at once: economic lean across, social lean in depth, and up, the share of an outlet's own sentences that defacto's bias model flags as loaded. Drag sideways to turn it." } : AXES[mode];
-  const whole = (o) => !solid || o.loaded != null;
-  const outlets = plottable(data.outlets, axes.x, axes.y).filter(whole);
-  const you = reader && reader[axes.x] != null && reader[axes.y] != null && whole(reader) ? reader : null;
+  const keys = [plot.x, plot.y, plot.z].filter(Boolean);
+  const whole = (o) => keys.every((k) => o[k] != null);
+  const outlets = plottable(data.outlets, plot.x, plot.y).filter(whole);
+  const you = reader && whole(reader) ? reader : null;
+  const about = `Across: ${METRICS[plot.x].about}. Up: ${METRICS[plot.y].about}.${plot.z ? ` In depth: ${METRICS[plot.z].about}. Drag to turn it.` : ""}`;
+  const preset = PRESETS.find((p) => p.x === plot.x && p.y === plot.y && p.z === plot.z);
+  // One reading per axis: a reading already on another axis cannot be picked again.
+  const axis = (key, label, none) => (
+    <Selector label={label} size="sm" width="100%" value={plot[key] ?? "none"} onChange={(value) => choose({ ...plot, [key]: value === "none" ? null : value })}
+      options={[...(none ? [{ value: "none", label: none }] : []), ...Object.entries(METRICS).map(([value, m]) => ({ value, label: m.label, disabled: value !== plot[key] && keys.includes(value) }))]} />
+  );
   const thin = data.outlets.filter((o) => !outlets.includes(o)).map((o) => o.outlet);
   return (
     <VStack gap={0}>
@@ -517,19 +529,21 @@ function Chart() {
         <VStack gap={3}>
           <VStack gap={1}>
             <Heading level={2}>Where outlets write from, and where you read</Heading>
-            <Text type="supporting" color="secondary">{axes.about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements.</Text>
+            <Text type="supporting" color="secondary">{about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements.</Text>
           </VStack>
           <HStack style={{ overflowX: "auto", scrollbarWidth: "none" }}>
             <VStack style={{ flex: "none" }}>
-              <SegmentedControl label="What the chart shows" size="sm" value={mode} onChange={setMode}>
-                <SegmentedControlItem value="loaded" label="Lean and loaded wording" />
-                <SegmentedControlItem value="opinion" label="Lean and opinion" />
-                <SegmentedControlItem value="compass" label="Economic and social lean" />
-                <SegmentedControlItem value="solid" label="All three, in 3D" />
+              <SegmentedControl label="Ready-made charts" size="sm" value={preset?.name ?? ""} onChange={(name) => choose(PRESETS.find((p) => p.name === name))}>
+                {PRESETS.map((p) => <SegmentedControlItem key={p.name} value={p.name} label={p.name} />)}
               </SegmentedControl>
             </VStack>
           </HStack>
-          {outlets.length ? (solid ? <LeanChart3D outlets={outlets} reader={you} /> : <LeanChart outlets={outlets} reader={you} axes={axes} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 200px))", gap: 12 }}>
+            {axis("x", "Across")}
+            {axis("y", "Up")}
+            {axis("z", "Depth (3D)", "None, flat")}
+          </div>
+          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} reader={you} x={plot.x} y={plot.y} z={plot.z} /> : <LeanChart outlets={outlets} reader={you} x={plot.x} y={plot.y} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
           {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
           {reader
             ? <Text>{`Your dot is the average of ${reader.scored} article${reader.scored === 1 ? "" : "s"} you read that showed a lean (${reader.n} read in all).`}</Text>
