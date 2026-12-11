@@ -54,12 +54,12 @@ def test_positions_average_each_outlet_over_the_axes_that_had_signal():
         {"outlet": "CNN", "economic": None, "social": None},
         {"outlet": "BBC", "economic": None, "social": None},
     ]
-    assert feeds.positions(leans) == [{"outlet": "CNN", "economic": -1.0, "social": -1.5, "tilt": -1.25, "loaded": None, "n": 3, "scored": 2}]
+    assert feeds.positions(leans) == [{"outlet": "CNN", "economic": -1.0, "social": -1.5, "tilt": -1.25, "loaded": None, "opinion": None, "n": 3, "scored": 2}]
 
 
 def test_position_of_one_reader_is_none_without_signal():
     assert feeds.position([]) is None
-    assert feeds.position([{"economic": 1, "social": None}, {"economic": 0, "social": None}]) == {"economic": 0.5, "social": None, "tilt": 0.5, "loaded": None, "n": 2, "scored": 2}
+    assert feeds.position([{"economic": 1, "social": None}, {"economic": 0, "social": None}]) == {"economic": 0.5, "social": None, "tilt": 0.5, "loaded": None, "opinion": None, "n": 2, "scored": 2}
     # Loaded wording is averaged over every article that has it, lean or no lean.
     assert feeds.position([{"economic": 1, "social": None, "loaded": 0.1}, {"economic": None, "social": None, "loaded": 0.3}])["loaded"] == 0.2
 
@@ -102,7 +102,7 @@ def test_card_gives_a_story_its_urls_split_and_the_teaser_from_its_saved_rewrite
     saved = {"u1\nu2": {"headline": "Neutral headline", "articles": [{"outlet": "CNN"}, {"outlet": "Fox News"}], "sentences": [
         {"text": "First fact.", "sources": [0, 1], "body": True}, {"text": "Fox News reported a detail here.", "sources": [1], "body": True}]}}
     ready = feeds.card({"title": "Raw title", "topic": "World"}, members, saved)
-    assert (ready["title"], ready["ready"], ready["dek"], ready["hook"]) == ("Neutral headline", True, "First fact.", {"text": "Fox News reported a detail here.", "outlet": "Fox News"})
+    assert (ready["title"], ready["ready"], ready["dek"], ready["hook"]) == ("Neutral headline", True, "First fact.", {"text": "Fox News reported a detail here.", "by": "Fox News"})
     assert ready["words"] == 8
 
 

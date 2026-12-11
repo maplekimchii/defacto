@@ -85,13 +85,16 @@ def _punkt():
     return tok
 
 
-def loaded_share(text: str, classify) -> float | None:
-    """Share of the writer's own sentences the local model flags as biased (mostly-quote sentences are the
-    speaker's, so they are left out). None for a text too short to say."""
+def wording(text: str, classify) -> dict:
+    """{loaded, opinion}: the share of the writer's own sentences the local model flags as biased, and the
+    share it does not label factual (mostly-quote sentences are the speaker's, so they are left out).
+    Both None for a text too short to say."""
     own = [s for s in split_sentences(text)[:MAX_SENTENCES] if quoted_share(s, quote_spans(s)) < MOSTLY_QUOTE]
     if len(own) < 5:
-        return None
-    return round(sum(lab.biased_prob >= FLAG for lab in classify(own)) / len(own), 3)
+        return {"loaded": None, "opinion": None}
+    labels = classify(own)
+    return {"loaded": round(sum(lab.biased_prob >= FLAG for lab in labels) / len(own), 3),
+            "opinion": round(sum(lab.opinion != "factual" for lab in labels) / len(own), 3)}
 
 
 def disagreements(sentences: list[dict], claims: list[dict] | None) -> list[int]:
@@ -250,7 +253,7 @@ def article_lean(req: LeanRequest) -> dict:
         out = lean.estimate(title, text)
         if out is None:
             return {"message": "No lean estimate for this article."}
-        out["loaded"] = loaded_share(text, lambda own: app.state.local.classify(own))
+        out |= wording(text, lambda own: app.state.local.classify(own))
         if req.url.startswith("http"):
             history.record({"url": req.url, "title": title, **out, "at_lean": int(time.time())})
     except Exception as e:

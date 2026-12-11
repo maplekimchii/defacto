@@ -176,7 +176,7 @@ function StoryCard({ story, isLead, isSeen, isWorking, onOpen }) {
           {story.hook && (
             <Card padding={3} variant="muted">
               <VStack gap={1}>
-                <Text type="label" weight="semibold">{`Only ${story.hook.outlet} reported`}</Text>
+                <Text type="label" weight="semibold">{`Only ${story.hook.by} reported`}</Text>
                 <Text maxLines={3}>{story.hook.text}</Text>
               </VStack>
             </Card>
@@ -386,7 +386,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
                   <VStack gap={2} padding={4} hAlign="start">
                     <Text type="label" color="secondary">{upNext.topic}</Text>
                     <Heading level={3}>{upNext.title}</Heading>
-                    {upNext.hook && <Text type="supporting" color="secondary" maxLines={2}>{`Only ${upNext.hook.outlet} reported: ${upNext.hook.text}`}</Text>}
+                    {upNext.hook && <Text type="supporting" color="secondary" maxLines={2}>{`Only ${upNext.hook.by} reported: ${upNext.hook.text}`}</Text>}
                   </VStack>
                 </HStack>
               </ClickableCard>
@@ -405,7 +405,7 @@ function Article({ reading, onRead }) {
   const url = reading.request.article;
   const [data, setData] = useState(null);
   const [lean, setLean] = useState(null);
-  const [marks, setMarks] = useState(true);
+  const [step, setStep] = useState(1); // 0 as written, 1 loaded wording marked, 2 reworded neutrally
   const seq = useRef(0);
 
   useEffect(() => {
@@ -429,7 +429,10 @@ function Article({ reading, onRead }) {
   );
 
   const { article, analysis } = data;
-  const count = analysis.sentences.reduce((n, s) => n + s.marks.filter((m) => !m.quoted).length, 0);
+  const own = (s) => s.marks.filter((m) => !m.quoted);
+  const count = analysis.sentences.reduce((n, s) => n + own(s).length, 0);
+  const swaps = analysis.sentences.reduce((n, s) => n + own(s).filter((m) => m.neutral != null).length, 0);
+  const shown = data.quick ? 0 : step;
   return (
     <Section>
       <HStack hAlign="center">
@@ -444,17 +447,34 @@ function Article({ reading, onRead }) {
           </VStack>
           {article.image && <Photo src={article.image} ratio={16 / 9} />}
           <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
-            <Switch label={data.quick ? "Marking loaded wording…" : `Mark loaded wording (${count})`} size="sm" value={marks} onChange={setMarks} isDisabled={data.quick} />
+            <Slider
+              label="How it is worded"
+              description={data.quick ? "Finding the loaded wording…" : shown === 2
+                ? `${swaps} loaded word${swaps === 1 ? "" : "s"} or phrase${swaps === 1 ? "" : "s"} reworded. Hover one for the outlet's own words. Quotes are left as said.`
+                : shown === 1 ? `${count} loaded word${count === 1 ? "" : "s"} or phrase${count === 1 ? "" : "s"} marked. Hover one for the reason.` : "The article as the outlet wrote it."}
+              min={0} max={2} step={1} value={data.quick ? 0 : step} onChange={setStep} valueDisplay="none"
+              marks={[{ value: 0, label: "As written" }, { value: 1, label: "Marked" }, { value: 2, label: "Neutral" }]}
+              isDisabled={data.quick} disabledMessage="Finding the loaded wording…"
+              containerStyle={{ paddingInline: 30, flex: "1 1 280px" }}
+            />
             {!reading.back && <Button size="sm" label="Read the rewrite from several outlets" onClick={() => onRead(article.title, { url })} />}
           </HStack>
           {data.paragraphs.map((ids, i) => (
             <Text key={i} as="p" type="large">
               {ids.map((id) => {
                 const s = analysis.sentences[id];
-                return segments(s.text, marks ? s.marks.filter((m) => !m.quoted) : []).map((piece, k) =>
-                  piece.mark
-                    ? <Tooltip key={`${id}-${k}`} content={markNote(piece.mark)}><mark style={MARK_STYLE}>{piece.text}</mark></Tooltip>
-                    : piece.text).concat(" ");
+                return segments(s.text, shown ? own(s) : []).map((piece, k) => {
+                  if (!piece.mark) return piece.text;
+                  // Neutral: the outlet's loaded words give way to plain ones; a mark with no safe rewording stays as written.
+                  const swap = shown === 2 && piece.mark.neutral != null;
+                  return (
+                    <Tooltip key={`${id}-${k}`} content={swap ? `The outlet wrote: “${piece.text}”` : markNote(piece.mark)}>
+                      <mark style={swap ? { ...MARK_STYLE, textDecoration: "none", background: "color-mix(in srgb, var(--color-accent) 16%, transparent)", borderRadius: 3 } : MARK_STYLE}>
+                        {swap ? piece.mark.neutral || " " : piece.text}
+                      </mark>
+                    </Tooltip>
+                  );
+                }).concat(" ");
               })}
             </Text>
           ))}
@@ -498,6 +518,7 @@ function Chart() {
           </VStack>
           <SegmentedControl label="What the chart shows" size="sm" value={mode} onChange={setMode}>
             <SegmentedControlItem value="loaded" label="Lean and loaded wording" />
+            <SegmentedControlItem value="opinion" label="Lean and opinion" />
             <SegmentedControlItem value="compass" label="Economic and social lean" />
           </SegmentedControl>
           {outlets.length ? <LeanChart outlets={outlets} reader={you} axes={axes} /> : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}

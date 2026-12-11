@@ -144,13 +144,13 @@ def _mean(values: list) -> float | None:
 
 def position(leans: list[dict]) -> dict | None:
     """Mean lean of a set of articles on each axis, over the articles that had signal there; `tilt` is the
-    two axes as one left-right number, `loaded` the mean share of sentences the local model flags."""
+    two axes as one left-right number, `loaded` and `opinion` the mean shares of sentences the local model flags (server.wording)."""
     scored = [e for e in leans if e.get("economic") is not None or e.get("social") is not None]
     if not scored:
         return None
     both = [_mean([e.get("economic"), e.get("social")]) for e in scored]  # one left-right number per article
     return {"economic": _mean([e.get("economic") for e in scored]), "social": _mean([e.get("social") for e in scored]),
-            "tilt": _mean(both), "loaded": _mean([e.get("loaded") for e in leans]), "n": len(leans), "scored": len(scored)}
+            "tilt": _mean(both), "loaded": _mean([e.get("loaded") for e in leans]), "opinion": _mean([e.get("opinion") for e in leans]), "n": len(leans), "scored": len(scored)}
 
 
 def positions(leans: list[dict]) -> list[dict]:
@@ -225,7 +225,7 @@ def brief_key(urls: list[str]) -> str:
 def card(story: dict, members: list[dict], briefs: dict) -> dict:
     """A story as the feed shows it: one link per outlet (what its rewrite is built from), how many
     left, centre and right outlets cover it, and, once its rewrite is saved, the neutral headline,
-    the opening sentence and the first claim only one outlet reported."""
+    the opening sentence and the first claim only one outlet (failing that, only one side's outlets) reported."""
     firsts = _firsts(members)
     out = {
         "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": [m["url"] for m in firsts],
@@ -236,8 +236,13 @@ def card(story: dict, members: list[dict], briefs: dict) -> dict:
     if b and b.get("sentences"):
         body = [s for s in b["sentences"] if s.get("body", True)]
         alone = next((s for s in b["sentences"] if len(s["sources"]) == 1 and len(b["articles"]) > 1), None)
+        # No outlet stands alone: then a fact only one side's outlets reported, when the other side covers the story too.
+        sides = {a.get("lean") for a in b["articles"]}
+        one_side = None if alone else next(((s, side) for s in b["sentences"] for side in ("left", "right")
+                                            if {b["articles"][n].get("lean") for n in s["sources"]} == {side} and {"left", "right"} <= sides), None)
         out |= {"title": b["headline"] or out["title"], "ready": True, "dek": body[0]["text"] if body else "",
-                "hook": {"text": alone["text"], "outlet": b["articles"][alone["sources"][0]]["outlet"]} if alone else None,
+                "hook": {"text": alone["text"], "by": b["articles"][alone["sources"][0]]["outlet"]} if alone
+                else {"text": one_side[0]["text"], "by": f"{one_side[1]}-rated outlets"} if one_side else None,
                 "words": sum(len(s["text"].split()) for s in body)}
     return out
 
@@ -272,9 +277,9 @@ def refresh() -> dict:
     return out
 
 
-def score_outlets(per_outlet: int, items: list[dict], loaded=None) -> dict[str, dict]:
-    """Lean of each outlet's newest `per_outlet` readable articles, added to the cache. `loaded` (article
-    text -> share of sentences the local model flags) adds the loaded-wording score."""
+def score_outlets(per_outlet: int, items: list[dict], wording=None) -> dict[str, dict]:
+    """Lean of each outlet's newest `per_outlet` readable articles, added to the cache. `wording` (article
+    text -> {loaded, opinion}, see server.wording) adds the local model's two shares."""
     cache = leans()
     todo, count = [], {}
     for i in items:
@@ -295,7 +300,7 @@ def score_outlets(per_outlet: int, items: list[dict], loaded=None) -> dict[str, 
     with ThreadPoolExecutor(8) as pool:
         for got in pool.map(one, todo):
             if got:
-                cache[got[0]] = {**got[1], "loaded": loaded(got[2]) if loaded else None}  # the model runs here, on one thread
+                cache[got[0]] = {**got[1], **(wording(got[2]) if wording else {"loaded": None, "opinion": None})}  # the model runs here, on one thread
     _save("leans.json", cache)
     return cache
 
@@ -305,12 +310,12 @@ if __name__ == "__main__":
     ap.add_argument("--per-outlet", type=int, default=8)
     args = ap.parse_args()
     from factsfirst.engines import LocalEngine
-    from factsfirst.server import _ensure_punkt, loaded_share
+    from factsfirst.server import _ensure_punkt, wording
 
     _ensure_punkt()
     engine = LocalEngine.from_env()
     f = refresh()
     print(len(f["items"]), "items,", len(f["stories"]), "stories")
-    scored = score_outlets(args.per_outlet, f["items"], lambda text: loaded_share(text, engine.classify))
+    scored = score_outlets(args.per_outlet, f["items"], lambda text: wording(text, engine.classify))
     for p in sorted(positions(list(scored.values())), key=lambda p: p["tilt"] or 0):
-        print(f"{p['outlet']:30} econ {p['economic']}  social {p['social']}  loaded {p['loaded']}  ({p['scored']}/{p['n']} scored)")
+        print(f"{p['outlet']:30} econ {p['economic']}  social {p['social']}  loaded {p['loaded']}  opinion {p['opinion']}  ({p['scored']}/{p['n']} scored)")

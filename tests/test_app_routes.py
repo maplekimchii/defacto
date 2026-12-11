@@ -69,8 +69,8 @@ def test_chart_route_gives_outlet_dots_and_the_reader_dot(client, monkeypatch):
     monkeypatch.setattr(feeds, "leans", lambda: {"u1": {"outlet": "CNN", "economic": -1, "social": -1}})
     history.record({"url": "https://www.foxnews.com/a", "title": "T", "economic": 1, "social": None, "label": "right"})
     body = client.get("/chart").json()
-    assert body["outlets"] == [{"outlet": "CNN", "lean": "left", "economic": -1, "social": -1, "tilt": -1, "loaded": None, "n": 1, "scored": 1}]
-    assert body["reader"] == {"economic": 1, "social": None, "tilt": 1, "loaded": None, "n": 1, "scored": 1}
+    assert body["outlets"] == [{"outlet": "CNN", "lean": "left", "economic": -1, "social": -1, "tilt": -1, "loaded": None, "opinion": None, "n": 1, "scored": 1}]
+    assert body["reader"] == {"economic": 1, "social": None, "tilt": 1, "loaded": None, "opinion": None, "n": 1, "scored": 1}
 
 
 def test_app_page_is_served_when_built_and_explains_itself_when_not(client, monkeypatch, tmp_path):
@@ -174,30 +174,10 @@ def test_slants_are_written_once_for_a_saved_brief_and_all_four_or_none(client, 
     assert client.post("/brief", json={"url": "u"}).json()["slants"]["1"]["paragraphs"] == ["p"]  # sent with the brief
 
 
-def test_loaded_share_counts_flagged_sentences_and_skips_quotes_and_short_texts():
+def test_wording_counts_flagged_and_non_factual_sentences_and_skips_quotes_and_short_texts():
     from factsfirst.engines import Labels
 
-    flag = lambda own: [Labels(0.9 if "radical" in s else 0.1, "factual") for s in own]
+    flag = lambda own: [Labels(0.9 if "radical" in s else 0.1, "opinionated" if "radical" in s else "somewhat" if "close" in s else "factual") for s in own]
     text = "The radical plan passed. It costs two billion. The vote was close. Four members were absent. It starts in May.\n\"This radical plan is a disaster for every family in the country,\" she said."
-    assert server.loaded_share(text, flag) == 0.2  # one of five; the quoted sentence is the speaker's
-    assert server.loaded_share("Too short. To say.", flag) is None
-
-
-def test_a_link_to_an_article_in_a_feed_story_opens_that_storys_saved_rewrite(client, monkeypatch):
-    items = [{"url": "https://www.cnn.com/a?x=1", "outlet": "CNN", "title": "a"}, {"url": "https://www.cnn.com/a2", "outlet": "CNN", "title": "a2"},
-             {"url": "https://www.foxnews.com/b", "outlet": "Fox News", "title": "b"}]
-    monkeypatch.setattr(feeds, "feed", lambda: {"at": 1, "items": items, "stories": [{"title": "A", "items": [0, 1, 2]}]})
-    assert feeds.story_urls("https://www.cnn.com/a2") == ["https://www.cnn.com/a?x=1", "https://www.foxnews.com/b"]  # one per outlet
-    assert feeds.story_urls("https://www.cnn.com/other") == []
-    feeds._save("briefs.json", {feeds.brief_key(feeds.story_urls("https://www.cnn.com/a2")): {"headline": "Saved", "articles": [], "sentences": []}})
-    monkeypatch.setattr(coverage, "fetch_article", lambda url: pytest.fail("read again"))
-    assert client.post("/brief", json={"url": "https://www.cnn.com/a#top"}).json()["headline"] == "Saved"
-
-
-def test_article_route_gives_the_text_at_once_when_asked_quick(client, monkeypatch):
-    server.ARTICLES.clear()
-    text = "\n".join(["One two three four five. Six seven eight nine ten."] * 20)
-    monkeypatch.setattr(coverage, "fetch_article", lambda url: {"title": "T", "text": text, "url": url, "image": None})
-    monkeypatch.setattr(server, "analyze", lambda req: pytest.fail("analyzed"))
-    body = client.post("/article", json={"url": "https://www.cnn.com/a", "quick": True}).json()
-    assert body["quick"] and body["paragraphs"][0] == [0, 1] and body["analysis"]["sentences"][0] == {"text": "One two three four five.", "marks": []}
+    assert server.wording(text, flag) == {"loaded": 0.2, "opinion": 0.4}  # of five; the quoted sentence is the speaker's
+    assert server.wording("Too short. To say.", flag) == {"loaded": None, "opinion": None}

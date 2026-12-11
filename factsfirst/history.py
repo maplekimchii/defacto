@@ -28,7 +28,7 @@ def entries() -> list[dict]:
         return []
 
 
-FIELDS = ("title", "economic", "social", "label", "loaded", "at_lean", "yours", "defacto")  # lean estimate and loaded-wording share; the reader's 1-5 rating and defacto's
+FIELDS = ("title", "economic", "social", "label", "loaded", "opinion", "at_lean", "yours", "defacto")  # lean estimate, loaded-wording and opinion shares; the reader's 1-5 rating and defacto's
 
 
 def record(entry: dict) -> None:

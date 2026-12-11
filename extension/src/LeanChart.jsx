@@ -16,9 +16,14 @@ const pct = (v) => (v == null ? "no signal" : `${Math.round(v * 100)}%`);
 // model); the two say different things, where economic and social lean mostly move together.
 export const AXES = {
   loaded: {
-    x: "tilt", y: "loaded", left: "← leans left", right: "leans right →", top: "↑ more loaded wording", bottom: "↓ plainer wording",
+    x: "tilt", y: "loaded", isShare: true, left: "← leans left", right: "leans right →", top: "↑ more loaded wording", bottom: "↓ plainer wording",
     about: "Across: how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden. Up: the share of its own sentences (quotes left out) that defacto's bias model flags as loaded wording.",
     tip: (d) => `lean ${num(d.tilt)} · ${pct(d.loaded)} of sentences loaded`,
+  },
+  opinion: {
+    x: "tilt", y: "opinion", isShare: true, left: "← leans left", right: "leans right →", top: "↑ more opinion", bottom: "↓ more plain fact",
+    about: "Across: how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden. Up: the share of its own sentences (quotes left out) that defacto's second model does not label factual.",
+    tip: (d) => `lean ${num(d.tilt)} · ${pct(d.opinion)} of sentences not plain fact`,
   },
   compass: {
     x: "economic", y: "social", left: "← economic left", right: "economic right →", top: "↑ socially conservative", bottom: "↓ socially progressive",
@@ -43,9 +48,9 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
   const H = Math.round(W < 600 ? W * 1.25 : W * 0.66);
   const PAD = W < 600 ? 44 : 64;
   const dots = reader ? [...outlets, reader] : outlets;
-  const share = axes.y === "loaded"; // the upright axis is a share from 0, not a lean around 0
+  const share = !!axes.isShare; // the upright axis is a share from 0, not a lean around 0
   const r = reach(dots.flatMap((d) => (share ? [d[axes.x]] : [d[axes.x], d[axes.y]])));
-  const top = share ? Math.max(0.1, ...dots.map((d) => d.loaded ?? 0)) * 1.15 : r;
+  const top = share ? Math.max(0.1, ...dots.map((d) => d[axes.y] ?? 0)) * 1.15 : r;
   const bottom = share ? 0 : -r;
   const x = (v) => PAD + (((v ?? 0) + r) / (2 * r)) * (W - 2 * PAD);
   const y = (v) => H - PAD - (((v ?? 0) - bottom) / (top - bottom)) * (H - 2 * PAD);
