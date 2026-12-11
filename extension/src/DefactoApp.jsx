@@ -231,9 +231,13 @@ function Stories({ feed, setFeed, error, seen, onOpen }) {
             <Button size="sm" label={feed.at ? "Refresh" : "Pull the feeds"} isLoading={busy} onClick={refresh} />
           </HStack>
           {topics.length > 2 && (
-            <SegmentedControl label="Topic" size="sm" value={topic} onChange={(t) => { setTopic(t); setCount(6); }}>
-              {topics.map((t) => <SegmentedControlItem key={t} value={t} label={t} />)}
-            </SegmentedControl>
+            <HStack style={{ overflowX: "auto", scrollbarWidth: "none" }}>
+              <VStack style={{ flex: "none" }}>
+                <SegmentedControl label="Topic" size="sm" value={topic} onChange={(t) => { setTopic(t); setCount(6); }}>
+                  {topics.map((t) => <SegmentedControlItem key={t} value={t} label={t} />)}
+                </SegmentedControl>
+              </VStack>
+            </HStack>
           )}
           {feed.message && <Banner status="warning" title={feed.message} />}
           {list.slice(0, count).map((s, i) => (
@@ -338,6 +342,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
             min={-2} max={2} step={1} value={slant} onChange={setSlant} valueDisplay="none"
             marks={[-2, -1, 0, 1, 2].map((value) => ({ value, label: SLANT_NAME[value] }))}
             isDisabled={!hasSlants}
+            containerStyle={{ paddingInline: 14 }}
             disabledMessage={!slants ? "Writing the left and right versions…" : slants.failed ? "The server did not answer. Restart it, then reload." : "This rewrite is too short to reframe."}
           />
           <Switch

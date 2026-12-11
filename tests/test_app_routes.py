@@ -69,8 +69,8 @@ def test_chart_route_gives_outlet_dots_and_the_reader_dot(client, monkeypatch):
     monkeypatch.setattr(feeds, "leans", lambda: {"u1": {"outlet": "CNN", "economic": -1, "social": -1}})
     history.record({"url": "https://www.foxnews.com/a", "title": "T", "economic": 1, "social": None, "label": "right"})
     body = client.get("/chart").json()
-    assert body["outlets"] == [{"outlet": "CNN", "lean": "left", "economic": -1, "social": -1, "loaded": None, "n": 1, "scored": 1}]
-    assert body["reader"] == {"economic": 1, "social": None, "lean": 1, "loaded": None, "n": 1, "scored": 1}
+    assert body["outlets"] == [{"outlet": "CNN", "lean": "left", "economic": -1, "social": -1, "tilt": -1, "loaded": None, "n": 1, "scored": 1}]
+    assert body["reader"] == {"economic": 1, "social": None, "tilt": 1, "loaded": None, "n": 1, "scored": 1}
 
 
 def test_app_page_is_served_when_built_and_explains_itself_when_not(client, monkeypatch, tmp_path):

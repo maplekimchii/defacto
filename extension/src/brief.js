@@ -24,9 +24,9 @@ export function spread(dots, min, rounds = 60) {
 }
 
 // Chart labels: right of the dot, else left, below, above or a corner, whichever first covers no
-// earlier label and (when dots have a `radius`) no other dot; null when no place is free.
+// earlier label and (when dots have a `radius`) no other dot, inside `width`; null when no place is free.
 // ponytail: fixed candidates, first fit; a force layout if the chart gets denser than ~40 dots.
-export function placeLabels(dots, lineHeight = 13, charWidth = 5.8, radius = 0) {
+export function placeLabels(dots, lineHeight = 13, charWidth = 5.8, radius = 0, width = Infinity) {
   const placed = [];
   const hits = (c, w, p) => c.left < p.left + p.w && p.left < c.left + w && Math.abs(p.y - c.y) < lineHeight;
   return dots.map((d, n) => {
@@ -45,7 +45,7 @@ export function placeLabels(dots, lineHeight = 13, charWidth = 5.8, radius = 0) 
     ];
     // A dot as a box the label's text line must not cross (text sits above its baseline `y`).
     const onDot = (c) => radius && dots.some((o, m) => m !== n && c.left < o.x + radius && o.x - radius < c.left + w && c.y - lineHeight + 2 < o.y + radius && o.y - radius < c.y + 2);
-    const free = sides.find((c) => !placed.some((p) => hits(c, w, p)) && !onDot(c));
+    const free = sides.find((c) => c.left >= 0 && c.left + w <= width && !placed.some((p) => hits(c, w, p)) && !onDot(c));
     if (!free) return null;
     placed.push({ left: free.left, y: free.y, w });
     return { x: free.x, y: free.y, anchor: free.anchor };

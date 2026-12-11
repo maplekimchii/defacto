@@ -143,14 +143,14 @@ def _mean(values: list) -> float | None:
 
 
 def position(leans: list[dict]) -> dict | None:
-    """Mean lean of a set of articles on each axis, over the articles that had signal there; `lean` is the
+    """Mean lean of a set of articles on each axis, over the articles that had signal there; `tilt` is the
     two axes as one left-right number, `loaded` the mean share of sentences the local model flags."""
     scored = [e for e in leans if e.get("economic") is not None or e.get("social") is not None]
     if not scored:
         return None
     both = [_mean([e.get("economic"), e.get("social")]) for e in scored]  # one left-right number per article
     return {"economic": _mean([e.get("economic") for e in scored]), "social": _mean([e.get("social") for e in scored]),
-            "lean": _mean(both), "loaded": _mean([e.get("loaded") for e in leans]), "n": len(leans), "scored": len(scored)}
+            "tilt": _mean(both), "loaded": _mean([e.get("loaded") for e in leans]), "n": len(leans), "scored": len(scored)}
 
 
 def positions(leans: list[dict]) -> list[dict]:
@@ -312,5 +312,5 @@ if __name__ == "__main__":
     f = refresh()
     print(len(f["items"]), "items,", len(f["stories"]), "stories")
     scored = score_outlets(args.per_outlet, f["items"], lambda text: loaded_share(text, engine.classify))
-    for p in sorted(positions(list(scored.values())), key=lambda p: p["lean"] or 0):
+    for p in sorted(positions(list(scored.values())), key=lambda p: p["tilt"] or 0):
         print(f"{p['outlet']:30} econ {p['economic']}  social {p['social']}  loaded {p['loaded']}  ({p['scored']}/{p['n']} scored)")

@@ -1,5 +1,5 @@
 // Outlets and the reader on two axes (AXES says which). Plain SVG; colours are Astryx tokens.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { placeLabels, spread } from "./brief.js";
 
 const LEAN_COLOR = {
@@ -7,7 +7,7 @@ const LEAN_COLOR = {
   centre: "var(--color-data-neutral)",
   right: "var(--color-data-categorical-red)",
 };
-const W = 960, H = 640, PAD = 64, R = 7;
+const R = 7;
 const num = (v) => (v == null ? "no signal" : `${v > 0 ? "+" : ""}${v}`);
 
 const pct = (v) => (v == null ? "no signal" : `${Math.round(v * 100)}%`);
@@ -16,9 +16,9 @@ const pct = (v) => (v == null ? "no signal" : `${Math.round(v * 100)}%`);
 // model); the two say different things, where economic and social lean mostly move together.
 export const AXES = {
   loaded: {
-    x: "lean", y: "loaded", left: "← leans left", right: "leans right →", top: "↑ more loaded wording", bottom: "↓ plainer wording",
+    x: "tilt", y: "loaded", left: "← leans left", right: "leans right →", top: "↑ more loaded wording", bottom: "↓ plainer wording",
     about: "Across: how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden. Up: the share of its own sentences (quotes left out) that defacto's bias model flags as loaded wording.",
-    tip: (d) => `lean ${num(d.lean)} · ${pct(d.loaded)} of sentences loaded`,
+    tip: (d) => `lean ${num(d.tilt)} · ${pct(d.loaded)} of sentences loaded`,
   },
   compass: {
     x: "economic", y: "social", left: "← economic left", right: "economic right →", top: "↑ socially conservative", bottom: "↓ socially progressive",
@@ -32,6 +32,16 @@ export const reach = (values) => Math.min(2, Math.max(0.5, ...values.map((v) => 
 
 export function LeanChart({ outlets, reader, axes = AXES.compass }) {
   const [hot, setHot] = useState(null); // name of the dot under the pointer
+  // Drawn at the size it is shown, so text stays 12px on a phone; a narrow chart is taller than wide.
+  const box = useRef(null);
+  const [W, setW] = useState(960);
+  useEffect(() => {
+    const watch = new ResizeObserver(([e]) => setW(Math.max(320, Math.round(e.contentRect.width))));
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, []);
+  const H = Math.round(W < 600 ? W * 1.25 : W * 0.66);
+  const PAD = W < 600 ? 44 : 64;
   const dots = reader ? [...outlets, reader] : outlets;
   const share = axes.y === "loaded"; // the upright axis is a share from 0, not a lean around 0
   const r = reach(dots.flatMap((d) => (share ? [d[axes.x]] : [d[axes.x], d[axes.y]])));
@@ -44,7 +54,7 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
   // Labels go to the outermost dots first, where there is room; the rest are named on hover.
   const at = spread(all.map((d) => ({ x: x(d[axes.x]), y: y(d[axes.y]) })), R * 2 + 3);
   const order = all.map((_, i) => i).sort((a, b) => Math.hypot(at[b].x - W / 2, at[b].y - H / 2) - Math.hypot(at[a].x - W / 2, at[a].y - H / 2));
-  const fitted = placeLabels(order.map((i) => ({ ...at[i], text: all[i].name })), 14, 6.4, R + 2);
+  const fitted = placeLabels(order.map((i) => ({ ...at[i], text: all[i].name })), 14, 6.4, R + 2, W);
   const names = [];
   order.forEach((i, k) => { names[i] = fitted[k]; });
 
@@ -52,13 +62,14 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
   const ticks = [-2, -1, 1, 2].filter((t) => Math.abs(t) < r);
   const step = top > 0.4 ? 0.1 : top > 0.16 ? 0.05 : 0.02;
   const yTicks = share ? Array.from({ length: Math.floor(top / step) }, (_, i) => (i + 1) * step) : ticks;
-  const legend = [["Rated left", LEAN_COLOR.left], ["Rated centre", LEAN_COLOR.centre], ["Rated right", LEAN_COLOR.right], ...(reader ? [["You", "var(--color-accent)"]] : [])];
+  const legend = [["Left", LEAN_COLOR.left], ["Centre", LEAN_COLOR.centre], ["Right", LEAN_COLOR.right], ...(reader ? [["You", "var(--color-accent)"]] : [])];
+  const gap = Math.min(120, (W - 2 * PAD) / legend.length);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Outlets and you: ${axes.left.slice(2)} to ${axes.right.slice(0, -2)}, ${axes.bottom.slice(2)} to ${axes.top.slice(2)}`} onMouseLeave={() => setHot(null)}>
+    <svg ref={box} viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Outlets and you: ${axes.left.slice(2)} to ${axes.right.slice(0, -2)}, ${axes.bottom.slice(2)} to ${axes.top.slice(2)}`} onMouseLeave={() => setHot(null)}>
       {legend.map(([text, fill], i) => (
         <g key={text}>
-          <circle cx={PAD + 6 + i * 120} cy={PAD - 26} r="5" fill={fill} />
-          <text x={PAD + 17 + i * 120} y={PAD - 22} style={quiet}>{text}</text>
+          <circle cx={PAD + 6 + i * gap} cy={PAD - 30} r="5" fill={fill} />
+          <text x={PAD + 17 + i * gap} y={PAD - 26} style={quiet}>{text}</text>
         </g>
       ))}
       <rect x={PAD} y={PAD} width={W - 2 * PAD} height={H - 2 * PAD} fill="var(--color-background-surface)" stroke="var(--color-border)" />
@@ -78,7 +89,7 @@ export function LeanChart({ outlets, reader, axes = AXES.compass }) {
       {!share && <line x1={PAD} y1={y(0)} x2={W - PAD} y2={y(0)} stroke="var(--color-border-emphasized)" />}
       <text x={PAD} y={H - PAD + 40} style={quiet}>{axes.left}</text>
       <text x={W - PAD} y={H - PAD + 40} textAnchor="end" style={quiet}>{axes.right}</text>
-      <text x={PAD + 10} y={PAD + 20} style={quiet}>{axes.top}</text>
+      <text x={W - PAD} y={PAD - 8} textAnchor="end" style={quiet}>{axes.top}</text>
       <text x={PAD + 10} y={H - PAD - 12} style={quiet}>{axes.bottom}</text>
 
       {all.map((d, i) => {

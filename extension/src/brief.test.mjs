@@ -117,6 +117,10 @@ test("phraseMarks finds each phrase that is in the text", () => {
 });
 
 test("plottable can ask for other axes", () => {
-  const dots = [{ outlet: "A", lean: 1, loaded: 0.1, scored: 3 }, { outlet: "B", lean: 1, loaded: null, scored: 5 }];
-  assert.deepEqual(plottable(dots, "lean", "loaded").map((d) => d.outlet), ["A"]);
+  const dots = [{ outlet: "A", tilt: 1, loaded: 0.1, scored: 3 }, { outlet: "B", tilt: 1, loaded: null, scored: 5 }];
+  assert.deepEqual(plottable(dots, "tilt", "loaded").map((d) => d.outlet), ["A"]);
+});
+
+test("a label that would run past the chart's edge goes on another side", () => {
+  assert.equal(placeLabels([{ x: 95, y: 50, text: "wide label" }], 13, 5.8, 0, 100)[0].anchor, "end");
 });
