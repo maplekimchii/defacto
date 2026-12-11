@@ -1,5 +1,13 @@
 # defacto v1 design
 
+> **Changed on 2026-12-09** after the check-in with Tovi and Dan
+> (`docs/plans/2026-12-08-defacto-dailycheckinfeedback.md`), by Sean's decision: articles are
+> now labelled left, centre or right (from their text, outlet names hidden); there is an app
+> (`/app`) with a story feed, sourced briefs and an outlet chart with the reader's dot; ratings
+> and reading history are kept by the local server, not in `chrome.storage.local`. The
+> non-goals and anti-goals below that say otherwise no longer hold. `README.md` describes what
+> is built.
+
 Written 2026-12-08. Showcase: Monday 2026-12-14. Builds on the working v0 (`2026-12-07-facts-first-design.md`).
 Inputs: `docs/plans/2026-12-08-defacto-v0feedback.md` (feedback from Tovi, Dan and guests) and
 `docs/plans/2026-12-08-defacto-options.md` (measurements, options, two outside resources).

@@ -8,21 +8,28 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from pathlib import Path
 from typing import Literal
 
 import nltk
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
-from factsfirst import coverage
+from factsfirst import coverage, feeds, history, lean, photo
+from factsfirst import rewrite as claude
 from factsfirst.biases import BIAS_TYPES
 from factsfirst.jev import JevEngine, JevError
 from factsfirst.marks import build_marks, rating
 from factsfirst.quotes import inside, quote_spans, quoted_share
 from factsfirst.rewrite import has_key, rewrite
+from factsfirst.swap import swap_tests
 
 MAX_SENTENCES = 150
 MOSTLY_QUOTE = 0.6  # share of a sentence inside quotes above which it is the speaker's, not the writer's
@@ -78,6 +85,15 @@ def _punkt():
     return tok
 
 
+def loaded_share(text: str, classify) -> float | None:
+    """Share of the writer's own sentences the local model flags as biased (mostly-quote sentences are the
+    speaker's, so they are left out). None for a text too short to say."""
+    own = [s for s in split_sentences(text)[:MAX_SENTENCES] if quoted_share(s, quote_spans(s)) < MOSTLY_QUOTE]
+    if len(own) < 5:
+        return None
+    return round(sum(lab.biased_prob >= FLAG for lab in classify(own)) / len(own), 3)
+
+
 def disagreements(sentences: list[dict], claims: list[dict] | None) -> list[int]:
     if not claims:
         return []
@@ -129,6 +145,12 @@ def analyze(req: AnalyzeRequest) -> dict:
         for w in words:
             w.neutral = None if w.quoted or not rw else rw.neutral.get(i, {}).get(w.word)
 
+    try:  # scored with the local model whichever engine labelled the article
+        swaps = swap_tests(sentences, rw.swap, app.state.local.classify) if rw and rw.swap else {}
+    except Exception as e:
+        log.warning("swap tests failed: %s", e)
+        swaps = {}
+
     out_sentences = [
         {
             "id": i,
@@ -138,6 +160,7 @@ def analyze(req: AnalyzeRequest) -> dict:
             "opinion_probs": {k: round(v, 4) for k, v in labels[i].opinion_probs.items()},
             "loaded": [asdict(w) for w in loaded.get(i, [])],
             "quoted": round(share[i], 2),
+            "swap": swaps.get(i),  # name-swap and flip test results, when the score moved (swap.py)
             "bias": [{**b, "label": BIAS_TYPES[b["type"]][0]} for b in (rw.bias.get(i, []) if rw else [])],
             # What the page marks: model words and Claude's spans, merged (see marks.py).
             "marks": build_marks(s, loaded.get(i, []), rw.bias.get(i, []) if rw else [], spans[i], llm=rw is not None),
@@ -160,6 +183,16 @@ def analyze(req: AnalyzeRequest) -> dict:
     }
 
 
+def _read_all(urls: list[str]) -> list[dict]:
+    with ThreadPoolExecutor(coverage.MAX_ARTICLES) as pool:
+        return [coverage.labelled(a) for a in pool.map(coverage.fetch_article, urls[:coverage.MAX_ARTICLES]) if a]
+
+
+def _others(url: str, query: str) -> list[dict]:
+    """Other outlets' articles on the same story: from the RSS feed's story when the article is in one, else a news search."""
+    return _read_all([i["url"] for i in feeds.story_for(url)]) or coverage.gather(" ".join(query.split()[:12]), url)
+
+
 class CoverageRequest(BaseModel):
     title: str = ""
     text: str
@@ -179,7 +212,7 @@ def other_coverage(req: CoverageRequest) -> dict:
                 return {**empty, "message": "Could not read that page as an article."}
             others = [coverage.labelled(article)]
         else:
-            others = coverage.gather(" ".join((req.query or req.title).split()[:12]), req.url)
+            others = _others(req.url, req.query or req.title)
         if not others:
             return {**empty, "message": "No other coverage found."}
         out = coverage.compare({"title": req.title, "text": req.text, "url": req.url}, others)
@@ -187,3 +220,363 @@ def other_coverage(req: CoverageRequest) -> dict:
         log.warning("coverage failed: %s", e)
         return {**empty, "message": "Other coverage is unavailable right now."}
     return out if out["articles"] else {**out, "message": "Found other articles, but none on the same event."}
+
+
+class LeanRequest(BaseModel):
+    title: str = ""
+    text: str = ""  # empty: the server reads the article at `url` itself (the app has only a link)
+    url: str = ""  # empty for pasted text: nothing is added to the reading history
+    background: bool = False  # sent by the extension for an article the reader merely opened, not one they analyzed
+
+
+@app.post("/lean")
+def article_lean(req: LeanRequest) -> dict:
+    """Where the article leans, from its text with outlet names hidden. Fails soft, like /coverage."""
+    if req.background:
+        # Only when the reader switched it on, only for outlets in the table, and once per article.
+        if not feeds.settings()["background"]:
+            return {"skipped": "off"}
+        if not coverage.lean(req.url):
+            return {"skipped": "unknown outlet"}
+        if any(e["url"] == req.url.split("#")[0] and e.get("at_lean") for e in history.entries()):
+            return {"skipped": "already read"}
+    try:
+        title, text = req.title, req.text
+        if not text.strip():
+            article = coverage.fetch_article(req.url) if req.url else None
+            if not article:
+                return {"message": "Could not read that page as an article."}
+            title, text = article["title"], article["text"]
+        out = lean.estimate(title, text)
+        if out is None:
+            return {"message": "No lean estimate for this article."}
+        out["loaded"] = loaded_share(text, lambda own: app.state.local.classify(own))
+        if req.url.startswith("http"):
+            history.record({"url": req.url, "title": title, **out, "at_lean": int(time.time())})
+    except Exception as e:
+        log.warning("lean failed: %s", e)
+        return {"message": "Lean estimate is unavailable right now."}
+    return out
+
+
+class Settings(BaseModel):
+    background: bool  # estimate the lean of every article the reader opens on a known outlet
+
+
+@app.get("/settings")
+def get_settings() -> dict:
+    return feeds.settings()
+
+
+@app.post("/settings")
+def set_settings(req: Settings) -> dict:
+    feeds.save_settings(req.model_dump())
+    return feeds.settings()
+
+
+class ArticleRequest(BaseModel):
+    url: str
+
+
+@app.post("/article")
+def read_article(req: ArticleRequest) -> dict:
+    """One outlet's article for reading inside the app: its text analyzed like a page, grouped in its own paragraphs."""
+    try:
+        art = coverage.fetch_article(req.url)
+    except Exception as e:
+        log.warning("article failed: %s", e)
+        art = None
+    if not art:
+        return {"message": "Could not read that page as an article."}
+    analysis = analyze(AnalyzeRequest(title=art["title"], text=art["text"]))
+    paragraphs, n = [], 0
+    for line in art["text"].splitlines():
+        count = len(split_sentences(line))
+        ids = [i for i in range(n, n + count) if i < len(analysis["sentences"])]
+        n += count
+        # The page's own furniture is not the article: its repeated headline, "- Published", a byline stub.
+        if ids and line.strip() != art["title"].strip() and len(line.split()) >= 4:
+            paragraphs.append(ids)
+    return {"article": {k: v for k, v in coverage.labelled(art).items() if k != "text"}, "analysis": analysis, "paragraphs": paragraphs}
+
+
+class PhotoRequest(BaseModel):
+    image_url: str
+    caption: str = ""
+    alt: str = ""
+    title: str = ""
+
+
+@app.post("/photo")
+def lead_photo(req: PhotoRequest) -> dict:
+    """How the lead photo shows its subject. {} when there is nothing to say; never a 500."""
+    try:
+        return photo.describe(req.image_url, req.caption, req.alt, req.title) or {}
+    except Exception as e:
+        log.warning("photo failed: %s", e)
+        return {}
+
+
+class PostsRequest(BaseModel):
+    texts: list[str] = Field(max_length=40)
+
+
+POST_CACHE: dict[str, list[dict]] = {}  # post text -> marks; ponytail: grows until restart, LRU if a session ever runs for days
+
+
+@app.post("/posts")
+def posts(req: PostsRequest) -> dict:
+    """Loaded phrases in social posts, judged by Claude alone (posts are not news sentences, so the
+    local model is not used). Experimental: accuracy on posts is unmeasured."""
+    new = [t for t in dict.fromkeys(req.texts) if t not in POST_CACHE]
+    try:
+        if new:
+            found = claude.detect(new)
+            for i, t in enumerate(new):
+                POST_CACHE[t] = build_marks(t, [], found.get(i, []), [])
+    except Exception as e:
+        log.warning("posts failed: %s", e)
+        return {"marks": [POST_CACHE.get(t, []) for t in req.texts], "message": "Post scanning is unavailable right now."}
+    return {"marks": [POST_CACHE[t] for t in req.texts]}
+
+
+class RatingRequest(BaseModel):
+    url: str
+    title: str = ""
+    yours: int = Field(ge=1, le=5)  # the reader's answer to "how biased is this article?", given before the marks show
+    defacto: int = Field(ge=1, le=5)
+
+
+@app.post("/rating")
+def reader_rating(req: RatingRequest) -> dict:
+    history.record(req.model_dump())
+    return {"ok": True}
+
+
+@app.get("/history")
+def reading_history() -> dict:
+    return {"articles": history.entries()}
+
+
+@app.delete("/history")
+def delete_history() -> dict:
+    history.clear()
+    feeds._save("served.json", [])
+    return {"ok": True}
+
+
+class BriefRequest(BaseModel):
+    url: str = ""  # one article: other outlets are searched for
+    urls: list[str] = []  # a story from the feed: these articles, no search
+
+
+def _with_others(out: dict, urls: list[str]) -> dict:
+    """The brief plus `others`: outlets covering the story whose article is not in it (unreadable, or on a different event)."""
+    used = {a["url"] for a in out["articles"]}
+    titles = {i["url"]: i["title"] for i in feeds.feed()["items"]}
+    others = [{"outlet": coverage.outlet(u), "lean": coverage.lean(u), "url": u, "title": titles.get(u, "")} for u in urls if u not in used]
+    return {**out, "others": others}
+
+
+@app.post("/brief")
+def brief(req: BriefRequest) -> dict:
+    """One neutral brief from several outlets' articles, each sentence with who reported it."""
+    # A story is written once: the saved copy makes it the same on every visit.
+    key = feeds.brief_key(req.urls or [req.url])
+    saved = feeds._load("briefs.json", {})
+    if key in saved:
+        return _with_others(saved[key], req.urls)
+    try:
+        if req.urls:
+            articles = _read_all(req.urls)
+        else:
+            first = coverage.fetch_article(req.url)
+            if not first:
+                return {"message": "Could not read that page as an article."}
+            articles = [coverage.labelled(first), *_others(req.url, first["title"])]
+        if not articles:
+            return {"message": "Could not read any of those articles."}
+        out = coverage.brief(articles)
+    except Exception as e:
+        log.warning("brief failed: %s", e)
+        return {"message": "The brief is unavailable right now."}
+    if not out:
+        return {"message": "No brief for this story."}
+    with WRITING:
+        feeds._save("briefs.json", {**feeds._load("briefs.json", {}), key: out})
+    return _with_others(out, req.urls)
+
+
+MIN_SLANT = 5  # a brief shorter than this is a stub: nothing to reframe
+
+
+@app.post("/brief/slants")
+def brief_slants(req: BriefRequest) -> dict:
+    """The saved brief as left- and right-leaning outlets would word it (coverage.SLANTS). Written once, then saved with the brief."""
+    key = feeds.brief_key(req.urls or [req.url])
+    saved = feeds._load("briefs.json", {}).get(key)
+    if not saved or len(saved["sentences"]) < MIN_SLANT:
+        return {"slants": {}}
+    if saved.get("slants"):
+        return {"slants": saved["slants"]}
+    try:
+        with ThreadPoolExecutor(len(coverage.SLANTS)) as pool:
+            slants = dict(zip(coverage.SLANTS, pool.map(lambda side: coverage.slant(saved, side), coverage.SLANTS)))
+    except Exception as e:
+        log.warning("slants failed: %s", e)
+        return {"slants": {}}
+    if not all(slants.values()):  # all four or none: the slider has no gaps
+        return {"slants": {}}
+    with WRITING:
+        briefs = feeds._load("briefs.json", {})
+        feeds._save("briefs.json", {**briefs, key: {**briefs.get(key, saved), "slants": slants}})
+    return {"slants": slants}
+
+
+WRITING = threading.Lock()  # one writer at a time for the saved rewrites
+BUSY = {"refresh": False, "prepare": False}
+STALE = 30 * 60
+PREPARE = 14  # top stories rewritten ahead of the reader, so the feed can tease them and they open at once
+
+
+def _todo() -> list[list[str]]:
+    """Top stories whose rewrite, or its slanted versions, is not written yet."""
+    saved = feeds._load("briefs.json", {})
+
+    def done(urls: list[str]) -> bool:
+        b = saved.get(feeds.brief_key(urls))
+        return bool(b and (b.get("slants") or len(b["sentences"]) < MIN_SLANT))
+
+    return [c["urls"] for c in _cards()[:PREPARE] if not done(c["urls"])]
+
+
+def _prepare() -> None:
+    """Write the rewrites of the top stories, and their slanted versions, before the reader opens them."""
+    if BUSY["prepare"]:
+        return
+    BUSY["prepare"] = True
+
+    def one(urls: list[str]) -> None:
+        brief(BriefRequest(urls=urls))
+        brief_slants(BriefRequest(urls=urls))
+
+    try:
+        with ThreadPoolExecutor(3) as pool:
+            list(pool.map(one, _todo()))
+    finally:
+        BUSY["prepare"] = False
+
+
+def _refresh() -> None:
+    if BUSY["refresh"]:
+        return
+    BUSY["refresh"] = True
+    try:
+        feeds.refresh()
+    except Exception as e:
+        log.warning("feed refresh failed: %s", e)
+    finally:
+        BUSY["refresh"] = False
+    _prepare()
+
+
+def _cards() -> list[dict]:
+    f, saved = feeds.feed(), feeds._load("briefs.json", {})
+    return [feeds.card(s, [f["items"][n] for n in s["items"]], saved) for s in f["stories"]]
+
+
+@app.get("/feed")
+def story_feed() -> dict:
+    """Stories several outlets cover right now, from the outlets' own RSS feeds."""
+    f = feeds.feed()
+    # Keep itself fresh: an old feed is pulled again, and missing rewrites are written, while the reader looks at this one.
+    if has_key() and not (BUSY["refresh"] or BUSY["prepare"]):
+        if f["at"] and time.time() - f["at"] > STALE:
+            threading.Thread(target=_refresh, daemon=True).start()
+        elif _todo():
+            threading.Thread(target=_prepare, daemon=True).start()
+    return {"at": f["at"], "stories": _cards(), "working": BUSY["refresh"] or BUSY["prepare"]}
+
+
+@app.post("/feed/refresh")
+def refresh_feed() -> dict:
+    try:
+        feeds.refresh()
+    except Exception as e:
+        log.warning("feed refresh failed: %s", e)
+        return {**story_feed(), "message": "Could not refresh the feed right now."}
+    return story_feed()
+
+
+@app.get("/outlets")
+def outlets() -> list[dict]:
+    """The outlet table, for the extension to recognise news links on feeds like Google News and X."""
+    return [{k: o[k] for k in ("domain", "name", "lean")} for o in coverage.OUTLETS]
+
+
+class ServedItem(BaseModel):
+    url: str = ""
+    outlet: str = ""  # when the feed shows the outlet's name and hides the link (Google News)
+    title: str
+
+
+class ServedRequest(BaseModel):
+    surface: str  # the feed's site: news.google.com, x.com, ...
+    items: list[ServedItem]
+
+
+@app.post("/served")
+def record_served(req: ServedRequest) -> dict:
+    """Headlines a personalised feed showed the reader: which outlets an algorithm puts in front of them."""
+    if not feeds.settings()["background"]:
+        return {"kept": 0}
+    names = {o["name"].lower(): o for o in coverage.OUTLETS}
+    with WRITING:
+        shown = feeds.served()
+        have = {(e["surface"], e["outlet"], e["title"]) for e in shown}
+        kept = 0
+        for i in req.items:
+            row = coverage._row(i.url) if i.url else names.get(i.outlet.strip().lower())
+            title = " ".join(i.title.split())[:200]
+            if row and title and (req.surface, row["name"], title) not in have:
+                have.add((req.surface, row["name"], title))
+                shown.append({"surface": req.surface, "outlet": row["name"], "lean": row["lean"], "title": title, "at": int(time.time())})
+                kept += 1
+        if kept:
+            feeds._save("served.json", shown[-5000:])
+    return {"kept": kept}
+
+
+@app.get("/served")
+def served() -> dict:
+    """What each feed showed the reader, beside what the outlets published and what the reader opened."""
+    split = lambda rows: {side: sum(r.get("lean") == side for r in rows) for side in coverage.LEANS}
+    opened = [{"lean": coverage.lean(e["url"])} for e in history.entries()]
+    return {"surfaces": feeds.served_summary(feeds.served()), "published": split(feeds.feed()["items"]), "opened": split(opened)}
+
+
+@app.get("/chart")
+def chart() -> dict:
+    """Outlet dots (mean lean of each outlet's recent articles) and the reader's dot (mean of what they analyzed)."""
+    table = {o["name"]: o["lean"] for o in coverage.OUTLETS}
+    read = history.entries()
+    return {
+        "outlets": [{**p, "lean": table.get(p["outlet"])} for p in feeds.positions(list(feeds.leans().values()))],
+        "reader": feeds.position(read),
+        "articles": read,
+    }
+
+
+# The app is built with the extension (extension/dist/app.html) and served here so its API calls are same-origin.
+APP_DIST = Path(__file__).parent.parent / "extension" / "dist"
+
+
+@app.get("/app")
+def app_page():
+    page = APP_DIST / "app.html"
+    if not page.exists():
+        return PlainTextResponse("The app is not built yet. Run: cd extension && npm install && npm run build", status_code=503)
+    return FileResponse(page)
+
+
+app.mount("/assets", StaticFiles(directory=APP_DIST / "assets", check_dir=False), name="assets")

@@ -1,0 +1,579 @@
+// The defacto app: stories several outlets cover, one story as a neutral brief that says
+// who reported each sentence, and a chart of outlets with the reader's own dot.
+// Served by the local server at /app, so API calls are same-origin.
+import { AspectRatio } from "@astryxdesign/core/AspectRatio";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { ClickableCard } from "@astryxdesign/core/ClickableCard";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Layout, LayoutContent, LayoutHeader } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
+import { List, ListItem } from "@astryxdesign/core/List";
+import { Section } from "@astryxdesign/core/Section";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
+import { Skeleton } from "@astryxdesign/core/Skeleton";
+import { Slider } from "@astryxdesign/core/Slider";
+import { Switch } from "@astryxdesign/core/Switch";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Token } from "@astryxdesign/core/Token";
+import { Tooltip } from "@astryxdesign/core/Tooltip";
+import { VStack } from "@astryxdesign/core/VStack";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AXES, LeanChart } from "./LeanChart.jsx";
+import { leanWords, nextStory, paragraphs, phraseMarks, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
+
+const API = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
+const LEAN_TOKEN = { left: "blue", centre: "gray", right: "red" };
+
+async function api(path, body, method) {
+  const res = await fetch(API + path, body === undefined ? { method: method || "GET" } : {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// An outlet's name in its rating colour: opens the article at the outlet, or here when `onOpen` is given.
+const OutletToken = ({ a, onOpen }) => <Token size="sm" color={LEAN_TOKEN[a.lean] || "default"} label={a.outlet} {...(onOpen ? { onClick: () => onOpen(a) } : { href: a.url })} />;
+
+const VIEWS = ["stories", "read", "chart", "feeds"];
+const loadSeen = () => { try { return new Set(JSON.parse(localStorage.getItem("defacto.seen") || "[]")); } catch { return new Set(); } };
+
+export function DefactoApp() {
+  // The address says which view is open: /app#chart, /app#read=<article link> (how the extension opens
+  // an article here as a rewrite), or /app#article=<link> (that one outlet's article, read here).
+  const hash = decodeURIComponent(location.hash.slice(1));
+  const linked = hash.startsWith("read=") ? { url: hash.slice(5) } : hash.startsWith("article=") ? { article: hash.slice(8) } : null;
+  const [view, setViewState] = useState(linked ? "read" : VIEWS.includes(hash) ? hash : "stories");
+  const [link, setLink] = useState("");
+  // { title, request, back } for the Read view. request: { urls } or { url } for a rewrite, { article } for one outlet's article.
+  const [reading, setReading] = useState(linked ? { title: linked.url || linked.article, request: linked } : null);
+  const [feed, setFeed] = useState(null);
+  const [feedError, setFeedError] = useState(null);
+  const [seen, setSeen] = useState(loadSeen); // stories opened on this computer
+
+  const loadFeed = useCallback(() => api("/feed").then(setFeed).catch(() => setFeedError("The defacto server isn't running.")), []);
+  useEffect(() => { loadFeed(); }, [loadFeed]);
+  // While the server pulls feeds or writes rewrites, look again so cards fill in by themselves.
+  useEffect(() => {
+    if (!feed?.working) return;
+    const t = setTimeout(loadFeed, 15000);
+    return () => clearTimeout(t);
+  }, [feed, loadFeed]);
+
+  const setView = (v) => {
+    history.replaceState(null, "", `#${v}`);
+    setViewState(v);
+  };
+  const read = (title, request) => {
+    if (request.urls) {
+      const next = new Set(seen).add(storyKey(request.urls));
+      setSeen(next);
+      try { localStorage.setItem("defacto.seen", JSON.stringify([...next].slice(-500))); } catch { /* private mode */ }
+    }
+    // An outlet's article opened from a story remembers the story, so the reader can go back to it.
+    setReading({ title, request, back: request.article && reading && !reading.request.article ? reading : null });
+    setView("read");
+    window.scrollTo(0, 0);
+    document.querySelector("main")?.scrollTo?.(0, 0);
+  };
+  const openStory = (s) => read(s.title, { urls: s.urls });
+  const openLink = () => link.trim().startsWith("http") && read(link.trim(), { url: link.trim() });
+  const upNext = feed && reading?.request.urls ? nextStory(feed.stories, storyKey(reading.request.urls), seen) : feed?.stories.find((s) => !seen.has(storyKey(s.urls))) || null;
+
+  return (
+    <Layout
+      height="fill"
+      contentWidth={1040}
+      header={
+        <LayoutHeader hasDivider>
+          <HStack gap={4} vAlign="center" hAlign="between" paddingInline={4} paddingBlock={3} wrap="wrap">
+            <Heading level={1} type="display-3">defacto</Heading>
+            <SegmentedControl label="View" value={view} onChange={setView}>
+              <SegmentedControlItem value="stories" label="Today" />
+              <SegmentedControlItem value="read" label="Read" />
+              <SegmentedControlItem value="chart" label="Chart" />
+              <SegmentedControlItem value="feeds" label="Your feeds" />
+            </SegmentedControl>
+            <HStack gap={2} vAlign="end">
+              <TextInput label="Article link" isLabelHidden type="url" width="min(300px, 58vw)" value={link} onChange={setLink} onEnter={openLink} placeholder="Paste an article link" hasClear />
+              <Button variant="primary" label="Rewrite" isDisabled={!link.trim().startsWith("http")} onClick={openLink} />
+            </HStack>
+          </HStack>
+        </LayoutHeader>
+      }
+      content={
+        <LayoutContent>
+          {view === "stories" && <Stories feed={feed} setFeed={setFeed} error={feedError} seen={seen} onOpen={openStory} />}
+          {view === "read" && <Read reading={reading} onRead={read} upNext={upNext} onOpen={openStory} onBack={() => setView("stories")} />}
+          {view === "chart" && <Chart />}
+          {view === "feeds" && <Feeds />}
+        </LayoutContent>
+      }
+    />
+  );
+}
+
+function Loading({ label }) {
+  return (
+    <Section>
+      <VStack gap={4}>
+        <Text type="supporting" color="secondary">{label}</Text>
+        {[0, 1, 2, 3].map((i) => <Skeleton key={i} index={i} height={i === 0 ? 40 : 20} />)}
+      </VStack>
+    </Section>
+  );
+}
+
+const ago = (at) => {
+  const min = Math.round((Date.now() / 1000 - at) / 60);
+  return min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} d ago`;
+};
+
+const Photo = ({ src, ratio }) => (
+  <AspectRatio ratio={ratio} fit="cover">
+    <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" />
+  </AspectRatio>
+);
+
+// How many left-, centre- and right-rated outlets: one thin bar.
+function SplitBar({ split }) {
+  const p = shares(split);
+  return (
+    <svg width="100%" height="6" viewBox="0 0 100 6" preserveAspectRatio="none" role="img" aria-label={`${split.left} left-rated, ${split.centre} centre-rated, ${split.right} right-rated outlets`}>
+      <rect x="0" width={p.left} height="6" fill={DOT_COLOR.left} />
+      <rect x={p.left} width={p.centre} height="6" fill={DOT_COLOR.centre} />
+      <rect x={p.left + p.centre} width={100 - p.left - p.centre} height="6" fill={p.n ? DOT_COLOR.right : "var(--color-border)"} />
+    </svg>
+  );
+}
+const splitWords = (split) => ["left", "centre", "right"].filter((k) => split[k]).map((k) => `${split[k]} ${k}`).join(" · ");
+const minutes = (words) => `${Math.max(1, Math.round(words / 220))} min read`;
+
+function StoryCard({ story, isLead, isSeen, isWorking, onOpen }) {
+  const n = story.split.left + story.split.centre + story.split.right;
+  return (
+    <ClickableCard label={story.title} padding={0} onClick={() => onOpen(story)}>
+      <VStack gap={0}>
+        {story.image && <Photo src={story.image} ratio={16 / 9} />}
+        <VStack gap={3} padding={5}>
+          <HStack gap={2} vAlign="center" hAlign="between">
+            <Text type="label" color="secondary">{`${story.topic} · ${ago(story.at)}`}</Text>
+            {isSeen && <Token size="sm" label="Read" />}
+          </HStack>
+          <Heading level={3} type={isLead ? "display-3" : undefined}>{story.title}</Heading>
+          {story.dek && <Text color="secondary" maxLines={3}>{story.dek}</Text>}
+          {story.hook && (
+            <Card padding={3} variant="muted">
+              <VStack gap={1}>
+                <Text type="label" weight="semibold">{`Only ${story.hook.outlet} reported`}</Text>
+                <Text maxLines={3}>{story.hook.text}</Text>
+              </VStack>
+            </Card>
+          )}
+          <VStack gap={1}>
+            <SplitBar split={story.split} />
+            <Text type="supporting" color="secondary">
+              {[`${n} outlets`, splitWords(story.split), story.ready ? minutes(story.words) : isWorking ? "rewrite being written…" : null].filter(Boolean).join(" · ")}
+            </Text>
+          </VStack>
+        </VStack>
+      </VStack>
+    </ClickableCard>
+  );
+}
+
+function Stories({ feed, setFeed, error, seen, onOpen }) {
+  const [busy, setBusy] = useState(false);
+  const [topic, setTopic] = useState("All");
+  const [count, setCount] = useState(6);
+  const more = useRef(null);
+
+  // The feed keeps coming as the reader nears its end.
+  useEffect(() => {
+    if (!more.current) return;
+    const watch = new IntersectionObserver((e) => e[0].isIntersecting && setCount((c) => c + 6), { rootMargin: "600px" });
+    watch.observe(more.current);
+    return () => watch.disconnect();
+  }, [feed, topic]);
+
+  const refresh = () => {
+    setBusy(true);
+    api("/feed/refresh", {}).then(setFeed).catch(() => {}).finally(() => setBusy(false));
+  };
+
+  if (error) return <EmptyState title={error} description="Start it, then reload this page." />;
+  if (!feed) return <Loading label="Loading today's stories…" />;
+  const topics = ["All", ...[...new Set(feed.stories.map((s) => s.topic))].sort((a, b) => (a === "Other") - (b === "Other"))];
+  const list = feed.stories.filter((s) => topic === "All" || s.topic === topic);
+  const done = feed.stories.filter((s) => seen.has(storyKey(s.urls))).length;
+  return (
+    <Section>
+      <HStack hAlign="center">
+        <VStack gap={5} maxWidth={680} style={{ flex: "1 1 min(480px, 100%)", minWidth: 0 }}>
+          <HStack hAlign="between" vAlign="center" gap={4} wrap="wrap">
+            <VStack gap={0}>
+              <Heading level={2}>Today, from every side</Heading>
+              <Text type="supporting" color="secondary">
+                {feed.at ? `${feed.stories.length} stories two or more outlets are covering · updated ${ago(feed.at)}${done ? ` · you read ${done}` : ""}` : "No feed pulled yet."}
+              </Text>
+            </VStack>
+            <Button size="sm" label={feed.at ? "Refresh" : "Pull the feeds"} isLoading={busy} onClick={refresh} />
+          </HStack>
+          {topics.length > 2 && (
+            <SegmentedControl label="Topic" size="sm" value={topic} onChange={(t) => { setTopic(t); setCount(6); }}>
+              {topics.map((t) => <SegmentedControlItem key={t} value={t} label={t} />)}
+            </SegmentedControl>
+          )}
+          {feed.message && <Banner status="warning" title={feed.message} />}
+          {list.slice(0, count).map((s, i) => (
+            <StoryCard key={storyKey(s.urls)} story={s} isLead={i === 0} isSeen={seen.has(storyKey(s.urls))} isWorking={feed.working} onOpen={onOpen} />
+          ))}
+          {count < list.length
+            ? <svg ref={more} width="1" height="1" aria-hidden="true" />
+            : <Text type="supporting" color="secondary" justify="center">{`That is every story ${topic === "All" ? "" : `in ${topic} `}right now.`}</Text>}
+        </VStack>
+      </HStack>
+    </Section>
+  );
+}
+
+const Read = ({ reading, onRead, upNext, onOpen, onBack }) => {
+  if (!reading) return <EmptyState title="Nothing open" description="Pick a story, or paste an article link above." actions={<Button label="Today's stories" onClick={onBack} />} />;
+  return reading.request.article ? <Article reading={reading} onRead={onRead} /> : <Brief reading={reading} onRead={onRead} upNext={upNext} onOpen={onOpen} onBack={onBack} />;
+};
+
+// The reading column: narrow enough to read as an article.
+const Column = ({ children }) => <VStack gap={5} maxWidth={660} style={{ flex: "1 1 min(480px, 100%)", minWidth: 0 }}>{children}</VStack>;
+
+// Loaded wording inside the article text: a dotted underline, with the reason on hover.
+const MARK_STYLE = { background: "none", color: "inherit", textDecoration: "underline dotted", textUnderlineOffset: "0.25em", cursor: "help" };
+
+const SLANT_NAME = { "-2": "Left", "-1": "Lean left", 0: "Neutral", 1: "Lean right", 2: "Right" };
+const SLANT_OUTLET = { "-2": "a strongly left-leaning", "-1": "a slightly left-leaning", 1: "a slightly right-leaning", 2: "a strongly right-leaning" };
+const ONE_OUTLET_SHOWN = 3;
+
+// One sentence of the rewrite. With `isOn`, its background says which side's outlets reported it and
+// hovering names them; the text itself never moves.
+function Sentence({ s, articles, isOn }) {
+  const mix = sourceMix(s.sources, articles);
+  const names = s.sources.map((n) => articles[n].outlet).join(" · ");
+  const note = mix.only ? `Only ${names} reported this` : s.sources.length === articles.length ? `All ${articles.length} outlets reported this` : `${s.sources.length} of ${articles.length} outlets: ${names}`;
+  const style = isOn ? { background: tint(mix.lean), borderRadius: 3, textDecoration: mix.only ? "underline dotted" : undefined, textUnderlineOffset: "0.25em", cursor: "help" } : undefined;
+  return <><Tooltip content={note} isEnabled={isOn} hasHoverIndication={false}><span style={style}>{s.text}</span></Tooltip>{" "}</>;
+}
+
+function Brief({ reading, onRead, upNext, onOpen, onBack }) {
+  const [brief, setBrief] = useState(null);
+  const [slants, setSlants] = useState(null); // null while they are written; {} when there are none
+  const [slant, setSlant] = useState(0); // -2 left … 0 neutral … 2 right
+  const [who, setWho] = useState(false);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const my = ++seq.current;
+    const mine = (set) => (value) => my === seq.current && set(value);
+    setBrief(null);
+    setSlants(null);
+    setSlant(0);
+    setWho(false);
+    api("/brief", reading.request)
+      .then((b) => {
+        mine(setBrief)(b);
+        if (b.slants) mine(setSlants)(b.slants);
+        else if (b.sentences) api("/brief/slants", reading.request).then((r) => mine(setSlants)(r.slants)).catch(() => mine(setSlants)({ failed: true }));
+      })
+      .catch(() => mine(setBrief)({ message: "The defacto server isn't running." }));
+  }, [reading]);
+
+  if (!brief) return <Loading label="Reading each outlet's article and rewriting them as one…" />;
+  if (brief.message) return <EmptyState title={brief.message} description={reading.title} />;
+
+  const all = brief.articles.length;
+  const others = brief.others || [];
+  const body = brief.sentences.filter((s) => s.body !== false);
+  const alone = all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).sort((a, b) => (a.body === false ? 0 : 1) - (b.body === false ? 0 : 1)) : [];
+  const photo = brief.articles.find((a) => a.image)?.image;
+  const hasSlants = !!slants && Object.keys(SLANT_OUTLET).every((k) => slants[k]);
+  const version = slant && hasSlants ? slants[slant] : null;
+  const openArticle = (a) => onRead(a.title || a.outlet, { article: a.url });
+  return (
+    <Section>
+      <HStack hAlign="center">
+        <Column>
+          <VStack gap={2}>
+            <HStack><Button size="sm" variant="ghost" label="← Today" onClick={onBack} /></HStack>
+            <Text type="label" color="secondary">
+              {`${others.length ? `Rewritten from ${all} of the ${all + others.length} outlets covering this` : `Rewritten from ${all} outlet${all === 1 ? "" : "s"}`} · ${minutes(body.reduce((n, s) => n + s.text.split(" ").length, 0))}`}
+            </Text>
+            <Heading level={2} type="display-3">{version ? version.headline : brief.headline}</Heading>
+            <HStack gap={1} wrap="wrap" vAlign="center">
+              {brief.articles.map((a) => <OutletToken key={a.url} a={a} onOpen={openArticle} />)}
+            </HStack>
+            {others.length > 0 && (
+              <HStack gap={1} wrap="wrap" vAlign="center">
+                <Text type="supporting" color="secondary">Also covering it, not in the rewrite:</Text>
+                {others.map((a) => <OutletToken key={a.url} a={a} onOpen={openArticle} />)}
+              </HStack>
+            )}
+            <Text type="supporting" color="secondary">Pick an outlet to read its own article here.</Text>
+          </VStack>
+          {photo && <Photo src={photo} ratio={16 / 9} />}
+          {all === 1 && <Banner status="warning" title="No other outlet's coverage of this event was found" description="The brief below rests on one article." />}
+          <Slider
+            label="How it is worded"
+            description={slant && version
+              ? `The same facts, as ${SLANT_OUTLET[slant]} outlet might word them. Written by Claude to show framing; the shaded words carry it.`
+              : "Neutral, from what the outlets agree on. Slide to see the same facts framed from the left or the right."}
+            min={-2} max={2} step={1} value={slant} onChange={setSlant} valueDisplay="none"
+            marks={[-2, -1, 0, 1, 2].map((value) => ({ value, label: SLANT_NAME[value] }))}
+            isDisabled={!hasSlants}
+            disabledMessage={!slants ? "Writing the left and right versions…" : slants.failed ? "The server did not answer. Restart it, then reload." : "This rewrite is too short to reframe."}
+          />
+          <Switch
+            label="Show who reported what"
+            description="Blue: only left-rated outlets reported the sentence. Red: only right-rated. Dotted line: one outlet alone. Hover a sentence for the names."
+            size="sm" value={who && !version} onChange={setWho} isDisabled={!!version}
+          />
+          {version
+            ? version.paragraphs.map((p, i) => (
+              <Text key={i} as="p" type="large">
+                {segments(p, phraseMarks(p, version.loaded)).map((piece, k) =>
+                  piece.mark ? <mark key={k} style={{ background: tint(slant / 2), color: "inherit", borderRadius: 3 }}>{piece.text}</mark> : piece.text)}
+              </Text>
+            ))
+            : paragraphs(body).map((p, i) => (
+              <Text key={i} as="p" type="large">{p.map((s, k) => <Sentence key={k} s={s} articles={brief.articles} isOn={who} />)}</Text>
+            ))}
+          {alone.length > 0 && (
+            <Card padding={4} variant="muted">
+              <VStack gap={3}>
+                <Heading level={3}>Only one outlet reported</Heading>
+                {alone.slice(0, ONE_OUTLET_SHOWN).map((s, i) => (
+                  <VStack key={i} gap={1}>
+                    <Text>{s.text}</Text>
+                    <HStack><OutletToken a={brief.articles[s.sources[0]]} onOpen={openArticle} /></HStack>
+                  </VStack>
+                ))}
+                {alone.length > ONE_OUTLET_SHOWN && (
+                  <Text type="supporting" color="secondary">{`And ${alone.length - ONE_OUTLET_SHOWN} more: switch on “Show who reported what” and look for the dotted lines.`}</Text>
+                )}
+              </VStack>
+            </Card>
+          )}
+          <Text type="supporting" color="secondary">Written by Claude from the articles listed. Facts as the outlets state them, not checked.</Text>
+          {upNext && (
+            <VStack gap={2}>
+              <Text type="label" color="secondary">Up next</Text>
+              <ClickableCard label={upNext.title} padding={0} onClick={() => onOpen(upNext)}>
+                <HStack gap={0} vAlign="stretch">
+                  {upNext.image && <VStack width={200} style={{ flex: "none" }}><Photo src={upNext.image} ratio={4 / 3} /></VStack>}
+                  <VStack gap={2} padding={4} hAlign="start">
+                    <Text type="label" color="secondary">{upNext.topic}</Text>
+                    <Heading level={3}>{upNext.title}</Heading>
+                    {upNext.hook && <Text type="supporting" color="secondary" maxLines={2}>{`Only ${upNext.hook.outlet} reported: ${upNext.hook.text}`}</Text>}
+                  </VStack>
+                </HStack>
+              </ClickableCard>
+            </VStack>
+          )}
+        </Column>
+      </HStack>
+    </Section>
+  );
+}
+
+const markNote = (m) => [m.types.map((t) => t.label).join(", ") || "Loaded wording", m.types[0]?.why, m.neutral && `Neutral: “${m.neutral}”`].filter(Boolean).join(". ");
+
+// One outlet's article, read here: its own text in its own paragraphs, loaded wording marked.
+function Article({ reading, onRead }) {
+  const url = reading.request.article;
+  const [data, setData] = useState(null);
+  const [lean, setLean] = useState(null);
+  const [marks, setMarks] = useState(true);
+  const seq = useRef(0);
+
+  useEffect(() => {
+    const my = ++seq.current;
+    setData(null);
+    setLean(null);
+    api("/article", { url }).then((d) => my === seq.current && setData(d)).catch(() => my === seq.current && setData({ message: "The defacto server isn't running." }));
+    // An article the reader opened: estimate its lean and add it to their history.
+    api("/lean", { url }).then((l) => my === seq.current && setLean(l)).catch(() => {});
+  }, [url]);
+
+  if (!data) return <Loading label="Fetching the article…" />;
+  if (data.message) return (
+    <EmptyState title={data.message} description={url} actions={<>
+      {reading.back && <Button label="← Back to the story" onClick={() => onRead(reading.back.title, reading.back.request)} />}
+      <Button variant="primary" label="Open it at the outlet" href={url} target="_blank" />
+    </>} />
+  );
+
+  const { article, analysis } = data;
+  const count = analysis.sentences.reduce((n, s) => n + s.marks.filter((m) => !m.quoted).length, 0);
+  return (
+    <Section>
+      <HStack hAlign="center">
+        <Column>
+          <VStack gap={2}>
+            {reading.back && <HStack><Button size="sm" variant="ghost" label="← Back to the story" onClick={() => onRead(reading.back.title, reading.back.request)} /></HStack>}
+            <HStack gap={2} vAlign="center" wrap="wrap">
+              {article.outlet && <OutletToken a={article} />}
+              <Link href={article.url} isExternalLink color="secondary" type="supporting">Original</Link>
+            </HStack>
+            <Heading level={2} type="display-3">{article.title}</Heading>
+          </VStack>
+          {article.image && <Photo src={article.image} ratio={16 / 9} />}
+          <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
+            <Switch label={`Mark loaded wording (${count})`} size="sm" value={marks} onChange={setMarks} />
+            {!reading.back && <Button size="sm" label="Read the rewrite from several outlets" onClick={() => onRead(article.title, { url })} />}
+          </HStack>
+          {data.paragraphs.map((ids, i) => (
+            <Text key={i} as="p" type="large">
+              {ids.map((id) => {
+                const s = analysis.sentences[id];
+                return segments(s.text, marks ? s.marks.filter((m) => !m.quoted) : []).map((piece, k) =>
+                  piece.mark
+                    ? <Tooltip key={`${id}-${k}`} content={markNote(piece.mark)}><mark style={MARK_STYLE}>{piece.text}</mark></Tooltip>
+                    : piece.text).concat(" ");
+              })}
+            </Text>
+          ))}
+          {lean?.label && (
+            <Card padding={4} variant="muted">
+              <VStack gap={1}>
+                <Text weight="semibold">{`This article ${lean.label === "centre" ? "shows no clear lean" : leanWords(lean)}`}</Text>
+                <Text type="supporting" color="secondary">{`${lean.summary} Estimated from its text with outlet names hidden. Added to your chart.`}</Text>
+              </VStack>
+            </Card>
+          )}
+        </Column>
+      </HStack>
+    </Section>
+  );
+}
+
+const DOT_COLOR = { left: "var(--color-data-categorical-blue)", centre: "var(--color-data-neutral)", right: "var(--color-data-categorical-red)" };
+
+function Chart() {
+  const [data, setData] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [mode, setMode] = useState("loaded");
+  const load = useCallback(() => api("/chart").then(setData).catch(() => setData({ error: true })), []);
+  useEffect(() => { load(); api("/settings").then(setSettings).catch(() => {}); }, [load]);
+
+  if (!data) return <Loading label="Loading the chart…" />;
+  if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
+  const { reader, articles } = data;
+  const axes = AXES[mode];
+  const outlets = plottable(data.outlets, axes.x, axes.y);
+  const you = reader && reader[axes.x] != null && reader[axes.y] != null ? reader : null;
+  const thin = data.outlets.filter((o) => !outlets.includes(o)).map((o) => o.outlet);
+  return (
+    <VStack gap={0}>
+      <Section dividers={["bottom"]}>
+        <VStack gap={3}>
+          <VStack gap={1}>
+            <Heading level={2}>Where outlets write from, and where you read</Heading>
+            <Text type="supporting" color="secondary">{axes.about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements.</Text>
+          </VStack>
+          <SegmentedControl label="What the chart shows" size="sm" value={mode} onChange={setMode}>
+            <SegmentedControlItem value="loaded" label="Lean and loaded wording" />
+            <SegmentedControlItem value="compass" label="Economic and social lean" />
+          </SegmentedControl>
+          {outlets.length ? <LeanChart outlets={outlets} reader={you} axes={axes} /> : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
+          {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
+          {reader
+            ? <Text>{`Your dot is the average of ${reader.scored} article${reader.scored === 1 ? "" : "s"} you read that showed a lean (${reader.n} read in all).`}</Text>
+            : <Text color="secondary">You have no dot yet: read news articles with the extension installed, or paste a link above.</Text>}
+        </VStack>
+      </Section>
+      <Section>
+        <VStack gap={3}>
+          <HStack hAlign="between" vAlign="center">
+            <Heading level={3}>What you read</Heading>
+            <Button size="sm" label="Delete my history" isDisabled={!articles.length} onClick={() => api("/history", undefined, "DELETE").then(load)} />
+          </HStack>
+          <Switch
+            label="Add every news article I open"
+            description="With the extension installed, each article you open at a known outlet gets a lean estimate and joins this list. The list stays in a file on this computer; the article's text goes to Claude for the estimate."
+            value={!!settings?.background}
+            onChange={(on) => api("/settings", { background: on }).then(setSettings)}
+          />
+          {ratingPattern(articles).map((line) => <Banner key={line} status="info" title={line} description="From the 1 to 5 ratings you gave before seeing defacto's marks." />)}
+          <List hasDividers>
+            {[...articles].reverse().map((a) => (
+              <ListItem
+                key={a.url}
+                align="first-line"
+                label={<Link href={a.url} isExternalLink color="primary">{a.title || a.url}</Link>}
+                description={<Text type="supporting" color="secondary">{a.yours ? `${a.outlet} · bias rating: you ${a.yours}, defacto ${a.defacto}` : a.outlet}</Text>}
+                endContent={<Token size="sm" color={LEAN_TOKEN[a.label] || "default"} label={a.label ? (a.label === "centre" ? "no clear lean" : `leans ${a.label}`) : "no signal"} />}
+              />
+            ))}
+          </List>
+        </VStack>
+      </Section>
+    </VStack>
+  );
+}
+
+const SURFACE_NAME = { "news.google.com": "Google News", "x.com": "X", "reddit.com": "Reddit", "facebook.com": "Facebook", "news.yahoo.com": "Yahoo News", "msn.com": "MSN", "bing.com": "Bing", "youtube.com": "YouTube", "linkedin.com": "LinkedIn", "flipboard.com": "Flipboard", "threads.net": "Threads", "bsky.app": "Bluesky" };
+
+function MixRow({ title, note, split, children }) {
+  const p = shares(split);
+  return (
+    <VStack gap={2}>
+      <HStack hAlign="between" vAlign="end" gap={4} wrap="wrap">
+        <Text weight="semibold">{title}</Text>
+        <Text type="supporting" color="secondary">{p.n ? `${p.left}% left · ${p.centre}% centre · ${p.right}% right · ${p.n} headlines` : "nothing yet"}</Text>
+      </HStack>
+      <SplitBar split={split} />
+      {note && <Text type="supporting" color="secondary">{note}</Text>}
+      {children}
+    </VStack>
+  );
+}
+
+// What the feeds that choose for the reader put on their screen, against what the outlets published.
+function Feeds() {
+  const [data, setData] = useState(null);
+  useEffect(() => { api("/served").then(setData).catch(() => setData({ error: true })); }, []);
+
+  if (!data) return <Loading label="Loading your feeds…" />;
+  if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
+  return (
+    <Section>
+      <HStack hAlign="center">
+        <VStack gap={6} maxWidth={760} style={{ flex: "1 1 min(480px, 100%)", minWidth: 0 }}>
+          <VStack gap={2}>
+            <Heading level={2}>What your feeds choose for you</Heading>
+            <Text color="secondary">
+              An outlet's RSS feed is its own list of new articles: everyone gets the same list, in the order it was published. Google News, X, Reddit and others pick and order news for you. With the extension installed, defacto notes which outlets' headlines those feeds put on your screen, and compares the mix with what the outlets published.
+            </Text>
+          </VStack>
+          {data.surfaces.length === 0 && (
+            <Banner status="info" title="No feed seen yet" description="Open news.google.com, x.com or reddit.com with the extension installed and scroll as you normally do. Then come back here." />
+          )}
+          {data.surfaces.map((f) => (
+            <MixRow key={f.surface} title={`${SURFACE_NAME[f.surface] || f.surface} showed you`} split={f.split} note={steer(f, data.published) || "Too few headlines to say anything yet (12 needed)."}>
+              <HStack gap={1} wrap="wrap">
+                {f.outlets.map(([name, n]) => <Token key={name} size="sm" label={`${name} ${n}`} />)}
+              </HStack>
+            </MixRow>
+          ))}
+          <MixRow title="What the outlets published" split={data.published} note="Every headline in the last three days from the outlets defacto follows by RSS. The same for every reader." />
+          <MixRow title="What you opened" split={data.opened} note="Articles in your reading history, by the rating of their outlet." />
+          <Text type="supporting" color="secondary">
+            Left, centre and right here are the outlets' published AllSides ratings, not a reading of each headline. Only the outlet and headline of links to known news outlets are kept, in a file on this computer. Switch it off under Chart.
+          </Text>
+        </VStack>
+      </HStack>
+    </Section>
+  );
+}

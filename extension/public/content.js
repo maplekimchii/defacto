@@ -13,6 +13,7 @@ if (!window.__factsFirst) {
   style.textContent = `
     ::highlight(ff-loaded) { background-color: rgba(255, 196, 0, 0.35); }
     ::highlight(ff-quoted) { background-color: rgba(150, 150, 150, 0.25); }
+    ::highlight(ff-lean) { background-color: rgba(120, 180, 255, 0.3); }
     ::highlight(ff-focus) { background-color: rgba(120, 190, 255, 0.45); }
     .ff-neutral { text-decoration: underline dotted 2px; text-underline-offset: 3px; cursor: help; }
     .ff-neutral:empty::before { content: "\\2038"; opacity: 0.7; }
@@ -69,6 +70,7 @@ if (!window.__factsFirst) {
   function clear() {
     CSS.highlights.delete("ff-loaded");
     CSS.highlights.delete("ff-quoted");
+    CSS.highlights.delete("ff-lean");
     CSS.highlights.delete("ff-focus");
     restoreAll();
     state.marks = [];
@@ -152,7 +154,9 @@ if (!window.__factsFirst) {
 
   function paint() {
     const live = state.marks.filter((m) => !m.span || m.span.isConnected);
-    CSS.highlights.set("ff-loaded", new Highlight(...live.filter((m) => !m.mark.quoted).map(markRange)));
+    const isLean = (m) => m.mark.types.some((t) => t.type === "lean");
+    CSS.highlights.set("ff-loaded", new Highlight(...live.filter((m) => !m.mark.quoted && !isLean(m)).map(markRange)));
+    CSS.highlights.set("ff-lean", new Highlight(...live.filter(isLean).map(markRange)));
     CSS.highlights.set("ff-quoted", new Highlight(...live.filter((m) => m.mark.quoted).map(markRange)));
   }
 
@@ -211,7 +215,24 @@ if (!window.__factsFirst) {
     return true;
   }
 
-  window.__defacto = { state, extract, apply, clear, swap, restore, restoreAll, canSwap, markAt, scrollTo, unblur };
+  // Marks on text outside an article (posts in a feed): offsets are into `el`'s own text.
+  let extra = 0;
+  function markIn(el, marks) {
+    const nodes = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    const map = textmap.indexed(nodes.map((n) => n.data));
+    const text = nodes.map((n) => n.data).join("");
+    for (const mark of marks) {
+      const r = toRange(nodes, map.locateSpan(text, mark.start, mark.end));
+      if (r) state.marks.push({ id: `x:${extra++}`, sentenceId: null, mark, range: r, span: null, original: null });
+    }
+    // Posts scrolled away are removed from the page; forget their marks.
+    state.marks = state.marks.filter((m) => m.sentenceId !== null || m.range.startContainer.isConnected);
+    paint();
+  }
+
+  window.__defacto = { state, extract, apply, clear, swap, restore, restoreAll, canSwap, markAt, scrollTo, unblur, markIn };
 
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg.type === "extract") reply(extract());

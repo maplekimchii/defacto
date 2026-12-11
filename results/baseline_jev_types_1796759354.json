@@ -1,0 +1,105 @@
+{
+  "model": "jev-1.13.0",
+  "criteria": "types",
+  "n": 312,
+  "metrics": {
+    "accuracy": 0.8621794871794872,
+    "macro_f1": 0.8597576910613298,
+    "biased_f1": 0.8781869688385269
+  },
+  "classification_report": {
+    "non-biased": {
+      "precision": 0.8571428571428571,
+      "recall": 0.8260869565217391,
+      "f1-score": 0.8413284132841329,
+      "support": 138.0
+    },
+    "biased": {
+      "precision": 0.8659217877094972,
+      "recall": 0.8908045977011494,
+      "f1-score": 0.8781869688385269,
+      "support": 174.0
+    },
+    "accuracy": 0.8621794871794872,
+    "macro avg": {
+      "precision": 0.8615323224261772,
+      "recall": 0.8584457771114442,
+      "f1-score": 0.8597576910613298,
+      "support": 312.0
+    },
+    "weighted avg": {
+      "precision": 0.8620387991896371,
+      "recall": 0.8621794871794872,
+      "f1-score": 0.8618841461894678,
+      "support": 312.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      114,
+      24
+    ],
+    [
+      19,
+      155
+    ]
+  ],
+  "timestamp": 1796759354,
+  "opinion": {
+    "n": 263,
+    "metrics": {
+      "accuracy": 0.688212927756654,
+      "macro_f1": 0.6831871737720162
+    },
+    "classification_report": {
+      "factual": {
+        "precision": 0.8947368421052632,
+        "recall": 0.6854838709677419,
+        "f1-score": 0.776255707762557,
+        "support": 124.0
+      },
+      "somewhat": {
+        "precision": 0.5227272727272727,
+        "recall": 0.5542168674698795,
+        "f1-score": 0.5380116959064327,
+        "support": 83.0
+      },
+      "opinionated": {
+        "precision": 0.625,
+        "recall": 0.8928571428571429,
+        "f1-score": 0.7352941176470589,
+        "support": 56.0
+      },
+      "accuracy": 0.688212927756654,
+      "macro avg": {
+        "precision": 0.6808213716108452,
+        "recall": 0.7108526270982547,
+        "f1-score": 0.6831871737720162,
+        "support": 263.0
+      },
+      "weighted avg": {
+        "precision": 0.7199001218913166,
+        "recall": 0.688212927756654,
+        "f1-score": 0.69234657456664,
+        "support": 263.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        85,
+        37,
+        2
+      ],
+      [
+        9,
+        46,
+        28
+      ],
+      [
+        1,
+        5,
+        50
+      ]
+    ]
+  }
+}

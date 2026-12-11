@@ -1,0 +1,48 @@
+{
+  "model": "claude-opus-5-5",
+  "criteria": "types",
+  "n": 312,
+  "metrics": {
+    "accuracy": 0.8589743589743589,
+    "macro_f1": 0.8578293289146645,
+    "biased_f1": 0.8705882352941177
+  },
+  "classification_report": {
+    "non-biased": {
+      "precision": 0.821917808219178,
+      "recall": 0.8695652173913043,
+      "f1-score": 0.8450704225352113,
+      "support": 138.0
+    },
+    "biased": {
+      "precision": 0.891566265060241,
+      "recall": 0.8505747126436781,
+      "f1-score": 0.8705882352941177,
+      "support": 174.0
+    },
+    "accuracy": 0.8589743589743589,
+    "macro avg": {
+      "precision": 0.8567420366397095,
+      "recall": 0.8600699650174912,
+      "f1-score": 0.8578293289146645,
+      "support": 312.0
+    },
+    "weighted avg": {
+      "precision": 0.8607602168420786,
+      "recall": 0.8589743589743589,
+      "f1-score": 0.8593015104199859,
+      "support": 312.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      120,
+      18
+    ],
+    [
+      26,
+      148
+    ]
+  ],
+  "timestamp": 1796759502
+}

@@ -62,3 +62,34 @@ the case for Jev as a second engine: a model that never trained on BABE's outlet
 
 Run note: the first run ran out of GPU memory on fold 7 (MSNBC); a resume script reused the
 six saved fold models and trained the last three with the same config.
+
+## Article lean from text (outlet names hidden)
+
+Baly et al. 2020 (AllSides article labels), media split: test articles come from outlets absent
+from training. 300 test articles sampled with seed 42. Claude (`claude-opus-5-5`) reads the
+article with outlet names removed (`factsfirst/lean.py`) and scores two axes; the mean decides
+left, centre or right, and "no signal" counts as centre. Run 2026-12-09.
+
+| | Accuracy |
+|---|---|
+| Baly et al. BERT, media split | 36.8% |
+| Baly et al. best model (triplet loss), media split | 51.4% |
+| defacto lean, zero-shot, outlet hidden | **57.0%** (macro recall 61.8%) |
+
+| Truth \ predicted | left | centre | right |
+|---|---|---|---|
+| left (103) | 42 | 61 | 0 |
+| centre (65) | 5 | 60 | 0 |
+| right (132) | 2 | 61 | 69 |
+
+- When it says left or right it matches the label 111 times out of 118 (94%); it called a
+  right-labelled article left twice and never the reverse.
+- Almost every miss is "centre" for an article from a left- or right-rated outlet. The labels
+  are the outlet's rating applied to each article, so a straight news report from a partisan
+  outlet counts as a miss here. That is the behaviour we want, and it caps this score.
+- The Baly numbers are from their paper, not rerun by us. The dataset is public, so Claude may
+  have seen it in training.
+- The economic and social axes have no ground truth; only the collapsed label is checked.
+
+To rerun: `uv run --env-file .env python -m factsfirst.leancheck --n 300`
+(writes `results/lean_baly_<timestamp>.json`; articles and replies cached in `results/raw/`).

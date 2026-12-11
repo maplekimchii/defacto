@@ -134,3 +134,25 @@ def test_sourcing_note_passes_through(client, monkeypatch):
     monkeypatch.setattr(server, "rewrite", lambda *a: Rewrite("H", [], {}, {}, note))
     body = client.post("/analyze", json={"title": "T", "text": "The bill passed. It was close.", "engine": "local"}).json()
     assert body["sourcing"] == note
+
+
+def test_name_swap_result_is_attached_to_its_sentence(client, monkeypatch):
+    from factsfirst.rewrite import Rewrite
+
+    rw = Rewrite("H", [], {}, {}, None, {1: {"names": [{"text": "Smith", "kind": "person"}], "flipped": None}})
+    monkeypatch.setattr(server, "rewrite", lambda *a: rw)
+    # The stub engine scores "reckless" 0.9; hiding the name changes nothing, so no swap line is reported.
+    body = client.post("/analyze", json={"title": "T", "text": "One fact here. Smith made a reckless claim.", "engine": "local"}).json()
+    assert body["sentences"][1]["swap"] is None and body["sentences"][0]["swap"] is None
+
+
+def test_article_route_returns_the_article_analyzed_and_grouped_in_its_paragraphs(client, monkeypatch):
+    from factsfirst import coverage
+
+    monkeypatch.setattr(coverage, "fetch_article", lambda url: {"title": "T", "text": "T\n- Published\nOne fact stated plainly. A reckless claim.\nSecond paragraph is here.", "url": url, "image": "i.jpg"})
+    body = client.post("/article", json={"url": "https://www.foxnews.com/a"}).json()
+    assert body["article"] == {"title": "T", "url": "https://www.foxnews.com/a", "image": "i.jpg", "outlet": "Fox News", "lean": "right"}
+    assert body["paragraphs"] == [[1, 2], [3]]
+    assert body["analysis"]["sentences"][2]["loaded"][0]["word"] == "reckless"
+    monkeypatch.setattr(coverage, "fetch_article", lambda url: None)
+    assert "could not read" in client.post("/article", json={"url": "https://www.foxnews.com/a"}).json()["message"].lower()

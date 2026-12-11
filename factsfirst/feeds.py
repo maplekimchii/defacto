@@ -1,0 +1,300 @@
+"""Outlets' own RSS feeds: the newest political stories, grouped into stories several outlets
+cover, and each outlet's position from the lean of its recent articles.
+
+    uv run --env-file .env python -m factsfirst.feeds --per-outlet 8
+
+pulls every feed, groups the stories (one Claude call) and estimates the lean of each
+outlet's newest articles (one Claude call per article, cached by URL). Everything is kept
+in DEFACTO_DATA (default ~/.defacto).
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from email.utils import parsedate_to_datetime
+
+from factsfirst import coverage, lean, rewrite
+from factsfirst.history import data_dir
+
+MAX_AGE = 3 * 86400
+PER_FEED = 25  # newest items kept per outlet
+MAX_HEADLINES = 450  # sent to Claude for grouping
+
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _text(raw: str | None) -> str:
+    if not raw:
+        return ""
+    raw = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", raw, flags=re.S)
+    return " ".join(_TAG.sub(" ", html.unescape(_TAG.sub(" ", html.unescape(raw)))).split()).replace(" .", ".")
+
+
+def _when(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    try:
+        return int(parsedate_to_datetime(raw.strip()).timestamp())
+    except (TypeError, ValueError):
+        try:
+            return int(datetime.fromisoformat(raw.strip().replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            return None
+
+
+def _field(block: str, *names: str) -> str | None:
+    for n in names:
+        m = re.search(rf"<{n}(?:\s[^>]*)?>(.*?)</{n}>", block, re.S)
+        if m:
+            return m.group(1)
+    return None
+
+
+_IMAGE = [
+    re.compile(r'<media:(?:content|thumbnail)\b[^>]*?\burl="([^"]+)"'),
+    re.compile(r'<enclosure\b(?=[^>]*\btype="image/)[^>]*?\burl="([^"]+)"'),
+    re.compile(r'<img\b[^>]*?\bsrc="([^"]+)"'),
+]
+_NOT_IMAGE = re.compile(r"\.(mp3|mp4|m4a|mov|webm)(\?|$)", re.I)
+
+
+def _image(block: str) -> str | None:
+    """The item's picture: media:content or media:thumbnail, an image enclosure, else the first <img> in its HTML."""
+    for where, pattern in ((block, _IMAGE[0]), (block, _IMAGE[1]), (html.unescape(block), _IMAGE[2])):
+        for url in pattern.findall(where):
+            url = html.unescape(url)
+            if url.startswith("http") and not _NOT_IMAGE.search(url):
+                return url
+    return None
+
+
+def parse(xml: str) -> list[dict]:
+    """RSS items or Atom entries as {title, url, summary, at, image}; video and live pages are skipped."""
+    out = []
+    for block in re.findall(r"<(?:item|entry)[\s>].*?</(?:item|entry)>", xml, re.S):
+        href = re.search(r'<link[^>]*?href="([^"]+)"', block)
+        url = html.unescape(href.group(1) if href else _text(_field(block, "link")))
+        title = _text(_field(block, "title"))
+        if not (title and url.startswith("http")) or coverage.NOT_ARTICLE.search(url):
+            continue
+        out.append({"title": title, "url": url, "summary": _text(_field(block, "description", "summary"))[:300],
+                    "at": _when(_field(block, "pubDate", "published", "updated")), "image": _image(block)})
+    return out
+
+
+def pull(get=coverage.http_get, now: float | None = None, max_age: int = MAX_AGE) -> list[dict]:
+    """The newest items of every outlet that has a feed, newest first. A dead feed is skipped."""
+    now = now or time.time()
+    rows = [o for o in coverage.OUTLETS if o.get("feed")]
+
+    def one(o: dict) -> list[dict]:
+        try:
+            items = parse(get(o["feed"]))
+        except Exception:
+            return []
+        fresh = [i for i in items if i["at"] and now - i["at"] <= max_age]
+        return [{**i, "outlet": o["name"], "lean": o["lean"]} for i in sorted(fresh, key=lambda i: -i["at"])[:PER_FEED]]
+
+    with ThreadPoolExecutor(12) as pool:
+        return sorted((i for items in pool.map(one, rows) for i in items), key=lambda i: -i["at"])
+
+
+CLUSTER_SYSTEM = (
+    "You group news headlines from many outlets into stories. A story is one event (one announcement, vote, "
+    "ruling, incident or statement), not a topic. Return every story that at least two DIFFERENT outlets "
+    "cover, with a short neutral title of at most 12 words, the numbers of its headlines, and its topic: one "
+    "of Politics, World, Economy, Justice, Health, Science, Culture, Other. A headline "
+    "belongs to at most one story. Leave out opinion columns, explainers and headlines that match nothing."
+)
+TOPICS = ("Politics", "World", "Economy", "Justice", "Health", "Science", "Culture", "Other")
+CLUSTER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["stories"],
+    "properties": {"stories": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["title", "items", "topic"],
+        "properties": {"title": {"type": "string"}, "items": {"type": "array", "items": {"type": "integer"}}, "topic": {"type": "string"}}}}},
+}
+
+
+def cluster(items: list[dict], call=rewrite._call) -> list[dict]:
+    """[{title, items: positions in `items`}] for stories two or more outlets cover, most outlets first."""
+    lines = [f"[{n}] ({i['outlet']}) {i['title']}" for n, i in enumerate(items[:MAX_HEADLINES])]
+    raw = call(CLUSTER_SYSTEM, [{"role": "user", "content": "\n".join(lines)}], CLUSTER_SCHEMA)
+    stories = []
+    for s in rewrite._json(raw).get("stories", []) if raw else []:
+        ids = sorted({n for n in s.get("items", []) if 0 <= n < len(lines)})
+        outlets = {items[n]["outlet"] for n in ids}
+        if len(outlets) >= 2:
+            stories.append({"title": s["title"], "items": ids, "outlets": len(outlets), "topic": s.get("topic") if s.get("topic") in TOPICS else "Other"})
+    stories.sort(key=lambda s: -s["outlets"])  # stable: Claude's order breaks ties
+    return [{"title": s["title"], "items": s["items"], "topic": s["topic"]} for s in stories]
+
+
+def _mean(values: list) -> float | None:
+    got = [v for v in values if v is not None]
+    return round(sum(got) / len(got), 2) if got else None
+
+
+def position(leans: list[dict]) -> dict | None:
+    """Mean lean of a set of articles on each axis, over the articles that had signal there; `lean` is the
+    two axes as one left-right number, `loaded` the mean share of sentences the local model flags."""
+    scored = [e for e in leans if e.get("economic") is not None or e.get("social") is not None]
+    if not scored:
+        return None
+    both = [_mean([e.get("economic"), e.get("social")]) for e in scored]  # one left-right number per article
+    return {"economic": _mean([e.get("economic") for e in scored]), "social": _mean([e.get("social") for e in scored]),
+            "lean": _mean(both), "loaded": _mean([e.get("loaded") for e in leans]), "n": len(leans), "scored": len(scored)}
+
+
+def positions(leans: list[dict]) -> list[dict]:
+    """One dot per outlet; outlets with no scored article are left out."""
+    by: dict[str, list[dict]] = {}
+    for e in leans:
+        by.setdefault(e["outlet"], []).append(e)
+    return [{"outlet": name, **p} for name, es in by.items() if (p := position(es))]
+
+
+# ---- local store ----
+def _load(name: str, default):
+    try:
+        return json.loads((data_dir() / name).read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def _save(name: str, value) -> None:
+    (data_dir() / name).write_text(json.dumps(value))
+
+
+def settings() -> dict:
+    return {"background": True, **_load("settings.json", {})}
+
+
+def save_settings(value: dict) -> None:
+    _save("settings.json", value)
+
+
+def feed() -> dict:
+    return _load("feed.json", {"at": None, "items": [], "stories": []})
+
+
+def _bare(url: str) -> str:
+    return url.split("#")[0].split("?")[0].rstrip("/")
+
+
+def story_for(url: str) -> list[dict]:
+    """Feed items from other outlets on the story this article belongs to, one per outlet; [] when it is in no story."""
+    f = feed()
+    for s in f["stories"]:
+        members = [f["items"][n] for n in s["items"]]
+        own = next((m for m in members if _bare(m["url"]) == _bare(url)), None)
+        if own:
+            seen = {own["outlet"]}
+            return [m for m in members if not (m["outlet"] in seen or seen.add(m["outlet"]))]
+    return []
+
+
+def brief_key(urls: list[str]) -> str:
+    return "\n".join(sorted(urls))
+
+
+def card(story: dict, members: list[dict], briefs: dict) -> dict:
+    """A story as the feed shows it: one link per outlet (what its rewrite is built from), how many
+    left, centre and right outlets cover it, and, once its rewrite is saved, the neutral headline,
+    the opening sentence and the first claim only one outlet reported."""
+    seen: set[str] = set()
+    firsts = [m for m in members if not (m["outlet"] in seen or seen.add(m["outlet"]))][:coverage.MAX_ARTICLES]
+    out = {
+        "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": [m["url"] for m in firsts],
+        "image": next((m["image"] for m in members if m.get("image")), None), "at": max(m["at"] or 0 for m in members),
+        "split": {side: len({m["outlet"] for m in members if m["lean"] == side}) for side in coverage.LEANS}, "ready": False,
+    }
+    b = briefs.get(brief_key(out["urls"]))
+    if b and b.get("sentences"):
+        body = [s for s in b["sentences"] if s.get("body", True)]
+        alone = next((s for s in b["sentences"] if len(s["sources"]) == 1 and len(b["articles"]) > 1), None)
+        out |= {"title": b["headline"] or out["title"], "ready": True, "dek": body[0]["text"] if body else "",
+                "hook": {"text": alone["text"], "outlet": b["articles"][alone["sources"][0]]["outlet"]} if alone else None,
+                "words": sum(len(s["text"].split()) for s in body)}
+    return out
+
+
+def served() -> list[dict]:
+    return _load("served.json", [])
+
+
+def served_summary(shown: list[dict]) -> list[dict]:
+    """What each feed (Google News, X, ...) put in front of the reader, by the outlets' ratings; busiest feed first."""
+    by: dict[str, list[dict]] = {}
+    for e in shown:
+        by.setdefault(e["surface"], []).append(e)
+    out = []
+    for surface, es in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        count: dict[str, int] = {}
+        for e in es:
+            count[e["outlet"]] = count.get(e["outlet"], 0) + 1
+        out.append({"surface": surface, "n": len(es), "split": {side: sum(e["lean"] == side for e in es) for side in coverage.LEANS},
+                    "outlets": [[k, v] for k, v in sorted(count.items(), key=lambda kv: (-kv[1], kv[0]))[:8]]})
+    return out
+
+
+def leans() -> dict[str, dict]:
+    return _load("leans.json", {})
+
+
+def refresh() -> dict:
+    items = pull()
+    out = {"at": int(time.time()), "items": items, "stories": cluster(items) if items else []}
+    _save("feed.json", out)
+    return out
+
+
+def score_outlets(per_outlet: int, items: list[dict], loaded=None) -> dict[str, dict]:
+    """Lean of each outlet's newest `per_outlet` readable articles, added to the cache. `loaded` (article
+    text -> share of sentences the local model flags) adds the loaded-wording score."""
+    cache = leans()
+    todo, count = [], {}
+    for i in items:
+        if count.get(i["outlet"], 0) < per_outlet:
+            count[i["outlet"]] = count.get(i["outlet"], 0) + 1
+            if i["url"] not in cache:
+                todo.append(i)
+
+    def one(i: dict):
+        try:
+            art = coverage.fetch_article(i["url"])
+            est = art and lean.estimate(art["title"] or i["title"], art["text"])
+        except Exception as e:
+            print(i["outlet"], "failed:", e)
+            return None
+        return est and (i["url"], {"outlet": i["outlet"], "title": i["title"], **{k: est[k] for k in ("economic", "social", "label")}}, art["text"])
+
+    with ThreadPoolExecutor(8) as pool:
+        for got in pool.map(one, todo):
+            if got:
+                cache[got[0]] = {**got[1], "loaded": loaded(got[2]) if loaded else None}  # the model runs here, on one thread
+    _save("leans.json", cache)
+    return cache
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--per-outlet", type=int, default=8)
+    args = ap.parse_args()
+    from factsfirst.engines import LocalEngine
+    from factsfirst.server import _ensure_punkt, loaded_share
+
+    _ensure_punkt()
+    engine = LocalEngine.from_env()
+    f = refresh()
+    print(len(f["items"]), "items,", len(f["stories"]), "stories")
+    scored = score_outlets(args.per_outlet, f["items"], lambda text: loaded_share(text, engine.classify))
+    for p in sorted(positions(list(scored.values())), key=lambda p: p["lean"] or 0):
+        print(f"{p['outlet']:30} econ {p['economic']}  social {p['social']}  loaded {p['loaded']}  ({p['scored']}/{p['n']} scored)")

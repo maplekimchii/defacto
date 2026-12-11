@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["vendor/Readability.js", "article.js", "textmap.js", "summary.js", "content.js", "onpage.js"],
+      "js": ["vendor/Readability.js", "article.js", "textmap.js", "summary.js", "content.js", "onpage.js", "served.js"],
       "run_at": "document_idle"
     }
   ]

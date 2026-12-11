@@ -1,5 +1,5 @@
 {
- "source": "AllSides Media Bias Ratings (allsides.com/media-bias/ratings), entered from memory on 2026-12-08 and not yet checked against the site. Left and Lean Left are folded into left, Lean Right and Right into right. The rating is for the outlet's online news, not for any one article. `search` marks outlets defacto searches for other coverage.",
+ "source": "AllSides Media Bias Ratings (allsides.com/media-bias/ratings), entered from memory on 2026-12-08 and not yet checked against the site. Left and Lean Left are folded into left, Lean Right and Right into right. The rating is for the outlet's online news, not for any one article. `search` marks outlets defacto searches for other coverage. `feed` is the outlet's politics RSS or Atom feed, checked live on 2026-12-09 (CNN's is frozen, Reuters has none, AP, USA Today and Washington Times refuse; National Post serves no feed). Canadian outlets added 2026-12-09, leans also from memory.",
  "outlets": [
   {
    "domain": "cnn.com",
@@ -11,19 +11,22 @@
    "domain": "theguardian.com",
    "name": "The Guardian",
    "lean": "left",
-   "search": true
+   "search": true,
+   "feed": "https://www.theguardian.com/us-news/us-politics/rss"
   },
   {
    "domain": "huffpost.com",
    "name": "HuffPost",
    "lean": "left",
-   "search": true
+   "search": true,
+   "feed": "https://www.huffpost.com/section/politics/feed"
   },
   {
    "domain": "nbcnews.com",
    "name": "NBC News",
    "lean": "left",
-   "search": true
+   "search": true,
+   "feed": "https://feeds.nbcnews.com/nbcnews/public/politics"
   },
   {
    "domain": "msnbc.com",
@@ -35,67 +38,78 @@
    "domain": "ms.now",
    "name": "MS NOW",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://www.ms.now/feed"
   },
   {
    "domain": "nytimes.com",
    "name": "The New York Times",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml"
   },
   {
    "domain": "washingtonpost.com",
    "name": "The Washington Post",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://feeds.washingtonpost.com/rss/politics"
   },
   {
    "domain": "vox.com",
    "name": "Vox",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://www.vox.com/rss/politics/index.xml"
   },
   {
    "domain": "npr.org",
    "name": "NPR",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://feeds.npr.org/1014/rss.xml"
   },
   {
    "domain": "abcnews.go.com",
    "name": "ABC News",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://abcnews.go.com/abcnews/politicsheadlines"
   },
   {
    "domain": "cbsnews.com",
    "name": "CBS News",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://www.cbsnews.com/latest/rss/politics"
   },
   {
    "domain": "politico.com",
    "name": "Politico",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://rss.politico.com/politics-news.xml"
   },
   {
    "domain": "slate.com",
    "name": "Slate",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://slate.com/feeds/news-and-politics.rss"
   },
   {
    "domain": "motherjones.com",
    "name": "Mother Jones",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://www.motherjones.com/politics/feed/"
   },
   {
    "domain": "theatlantic.com",
    "name": "The Atlantic",
    "lean": "left",
-   "search": false
+   "search": false,
+   "feed": "https://www.theatlantic.com/feed/channel/politics/"
   },
   {
    "domain": "usatoday.com",
@@ -113,7 +127,8 @@
    "domain": "bbc.com",
    "name": "BBC",
    "lean": "centre",
-   "search": true
+   "search": true,
+   "feed": "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml"
   },
   {
    "domain": "bbc.co.uk",
@@ -125,7 +140,8 @@
    "domain": "thehill.com",
    "name": "The Hill",
    "lean": "centre",
-   "search": true
+   "search": true,
+   "feed": "https://thehill.com/homenews/feed/"
   },
   {
    "domain": "reuters.com",
@@ -137,67 +153,78 @@
    "domain": "newsweek.com",
    "name": "Newsweek",
    "lean": "centre",
-   "search": true
+   "search": true,
+   "feed": "https://www.newsweek.com/rss"
   },
   {
    "domain": "wsj.com",
    "name": "The Wall Street Journal",
    "lean": "centre",
-   "search": false
+   "search": false,
+   "feed": "https://feeds.content.dowjones.io/public/rss/socialpoliticsfeed"
   },
   {
    "domain": "forbes.com",
    "name": "Forbes",
    "lean": "centre",
-   "search": false
+   "search": false,
+   "feed": "https://www.forbes.com/policy/feed/"
   },
   {
    "domain": "csmonitor.com",
    "name": "The Christian Science Monitor",
    "lean": "centre",
-   "search": false
+   "search": false,
+   "feed": "https://rss.csmonitor.com/feeds/politics"
   },
   {
    "domain": "newsnationnow.com",
    "name": "NewsNation",
    "lean": "centre",
-   "search": false
+   "search": false,
+   "feed": "https://www.newsnationnow.com/politics/feed/"
   },
   {
    "domain": "foxnews.com",
    "name": "Fox News",
    "lean": "right",
-   "search": true
+   "search": true,
+   "feed": "https://moxie.foxnews.com/google-publisher/politics.xml"
   },
   {
    "domain": "nypost.com",
    "name": "New York Post",
    "lean": "right",
-   "search": true
+   "search": true,
+   "feed": "https://nypost.com/politics/feed/"
   },
   {
    "domain": "breitbart.com",
    "name": "Breitbart",
    "lean": "right",
-   "search": true
+   "search": true,
+   "feed": "https://feeds.feedburner.com/breitbart"
   },
   {
    "domain": "washingtonexaminer.com",
    "name": "Washington Examiner",
    "lean": "right",
-   "search": true
+   "search": true,
+   "feed": "https://www.washingtonexaminer.com/section/news/feed/"
   },
   {
    "domain": "dailywire.com",
    "name": "The Daily Wire",
    "lean": "right",
-   "search": false
+   "search": false,
+   "feed": "https://www.dailywire.com/feeds/rss.xml"
   },
   {
    "domain": "nationalreview.com",
    "name": "National Review",
    "lean": "right",
-   "search": false
+   "search": false,
+   "feed": "https://www.nationalreview.com/feed/"
   },
   {
    "domain": "washingtontimes.com",
@@ -209,13 +236,15 @@
    "domain": "dailycaller.com",
    "name": "The Daily Caller",
    "lean": "right",
-   "search": false
+   "search": false,
+   "feed": "https://dailycaller.com/feed/"
   },
   {
    "domain": "thefederalist.com",
    "name": "The Federalist",
    "lean": "right",
-   "search": false
+   "search": false,
+   "feed": "https://thefederalist.com/feed/"
   },
   {
    "domain": "newsmax.com",
@@ -227,11 +256,74 @@
    "domain": "dailymail.co.uk",
    "name": "Daily Mail",
    "lean": "right",
+   "search": false,
+   "feed": "https://www.dailymail.co.uk/news/us-politics/index.rss"
+  },
+  {
+   "domain": "dailymail.com",
+   "name": "Daily Mail",
+   "lean": "right",
    "search": false
   },
   {
    "domain": "theepochtimes.com",
    "name": "The Epoch Times",
+   "lean": "right",
+   "search": false,
+   "feed": "https://feed.theepochtimes.com/us/us-politics/feed"
+  },
+  {
+   "domain": "cbc.ca",
+   "name": "CBC",
+   "lean": "left",
+   "search": false,
+   "feed": "https://www.cbc.ca/webfeed/rss/rss-politics"
+  },
+  {
+   "domain": "theglobeandmail.com",
+   "name": "The Globe and Mail",
+   "lean": "centre",
+   "search": false,
+   "feed": "https://www.theglobeandmail.com/arc/outboundfeeds/rss/category/politics/"
+  },
+  {
+   "domain": "thestar.com",
+   "name": "Toronto Star",
+   "lean": "left",
+   "search": false,
+   "feed": "https://www.thestar.com/search/?f=rss&t=article&c=politics*&l=50&s=start_time&sd=desc"
+  },
+  {
+   "domain": "globalnews.ca",
+   "name": "Global News",
+   "lean": "centre",
+   "search": false,
+   "feed": "https://globalnews.ca/politics/feed/"
+  },
+  {
+   "domain": "torontosun.com",
+   "name": "Toronto Sun",
+   "lean": "right",
+   "search": false,
+   "feed": "https://torontosun.com/category/news/national/feed"
+  },
+  {
+   "domain": "thetyee.ca",
+   "name": "The Tyee",
+   "lean": "left",
+   "search": false,
+   "feed": "https://thetyee.ca/rss2.xml"
+  },
+  {
+   "domain": "rebelnews.com",
+   "name": "Rebel News",
+   "lean": "right",
+   "search": false,
+   "feed": "https://www.rebelnews.com/news.rss"
+  },
+  {
+   "domain": "nationalpost.com",
+   "name": "National Post",
    "lean": "right",
    "search": false
   }

@@ -1,10 +1,25 @@
 # defacto
 
-A Chrome side panel that reads the news article in the current tab and shows, before
-the article itself: the claims it makes, how much of it is opinion, which sentences use
-loaded language and which words did it. On the page, loaded words are highlighted and
-can be swapped for neutral wording; "Facts first" blurs the article until you choose to
-read it.
+A Chrome extension and a desktop web app for reading news with its framing in view.
+
+**On the article page** (extension): a chip and drawer show the claims the article makes, the
+loaded words (marked in place, each with a reason and a neutral rewording), which way the
+article leans, what other outlets reported that this article did not, how the lead photo
+shows its subject, and your own 1 to 5 bias rating next to defacto's. On X, "Scan posts"
+marks loaded wording in posts (experimental).
+
+**Four views in the app.** Today: a feed of story cards, each teased with what only one outlet reported; the top stories are rewritten ahead of the reader and the feed pulls itself again when 30 minutes old. Read: the story rewritten in full from up to 12 outlets, supported facts first, with every outlet covering it listed (tap one to read its own article in the app); a five-step slider rewords the same facts as a left- or right-leaning outlet would (four extra Claude calls per story, saved with the rewrite); a switch tints each sentence by which side's outlets reported it, without moving the text. Chart: left-right lean against loaded wording (the share of an outlet's own sentences the local model flags), or economic against social lean. Your feeds: which outlets' headlines Google News, X, Reddit and other personalised feeds put on the reader's screen (noted by the extension's `served.js`), against what the outlets published by RSS.
+
+**In the app** (`http://localhost:8000/app`): stories several outlets are covering right now
+(from the outlets' own RSS feeds), any story as one neutral brief in which every sentence
+names the outlets that reported it, and a chart of outlets (lean against loaded wording, or economic against social lean) with
+your own dot: the average of the news articles you read. Any one outlet's article can also be read inside the app, with its loaded wording marked.
+
+**Lean is read from the text, not the masthead.** Claude gets the article with outlet names
+removed and must quote the words it judged by. On 300 articles from outlets a trained model
+never saw (Baly et al. 2020, media split) this scores 57% against 37 to 51% for the paper's
+trained models, and when it says left or right it agrees with the label 94% of the time
+(`RESULTS.md`). The two-axis placement has no ground truth: it is an estimate.
 
 Two classifiers from [newsChecker](https://github.com/maplekimchii/newsChecker)
 (DeBERTa-v3-base, trained on BABE) do the labelling locally. Claude (`claude-opus-5-5`)
@@ -14,10 +29,15 @@ is a switchable second engine, and the evaluation baseline (`RESULTS.md`).
 ## Layout
 
 - `factsfirst/`: FastAPI server. `engines.py` (local classifiers), `highlight.py` (SHAP
-  loaded words), `rewrite.py` (Claude), `jev.py` (Jev), `server.py` (`/health`, `/analyze`),
-  `biases.py` (bias types Claude tags and Jev judges by), `baseline.py` (Jev or Claude on BABE's
-  test split, with the bias-type A/B).
-- `extension/`: MV3 extension. Side panel in React + Astryx (`src/`); content script,
+  loaded words), `rewrite.py` (Claude), `jev.py` (Jev), `server.py` (all routes, and the app at
+  `/app`), `biases.py` (bias types Claude tags and Jev judges by), `marks.py` (what the page
+  marks, the 1 to 5 rating), `coverage.py` (other outlets on the same story, claim comparison,
+  the sourced brief), `lean.py` (lean from text), `feeds.py` (RSS pull, story grouping, outlet
+  positions), `history.py` (the articles the reader read, a local file), `swap.py` (name-swap
+  and flip tests), `photo.py` (lead photo), `outlets.json` (outlet table with feeds),
+  `baseline.py` and `leancheck.py` (evaluation).
+- `extension/`: MV3 extension and the app. Side panel (`src/App.jsx`) and app
+  (`src/DefactoApp.jsx`, `src/LeanChart.jsx`) in React + Astryx; content script, on-page UI,
   text mapping and Readability in `public/`.
 - `docs/`: design spec and plan. `RESULTS.md`: scores.
 
@@ -35,9 +55,17 @@ override with `NEWSCHECKER_DIR`.
 #   TYPESAFE_API_KEY=...     Jev engine
 uv run --env-file .env uvicorn factsfirst.server:app --port 8000
 
-# extension
+# extension and app (one build; the server serves the app from extension/dist)
 cd extension && npm install && npm run build
+
+# stories and the outlet chart: pull every feed, group stories, estimate the lean of each
+# outlet's newest articles (about 300 Claude calls the first time; cached by URL after that)
+uv run --env-file .env python -m factsfirst.feeds --per-outlet 8
 ```
+
+The app is at `http://localhost:8000/app`; in Chrome, "Install page as app" gives it its own
+window. The reader's history, the feed and the lean cache live in `~/.defacto`
+(`DEFACTO_DATA` to move it) and are never sent anywhere.
 
 In Chrome: `chrome://extensions`, Developer mode on, "Load unpacked", pick `extension/dist`.
 Open an article, click the defacto icon. Right-click selected text, "Analyze selection",
@@ -54,6 +82,7 @@ uv run pytest                       # server
 cd extension && npm test            # text mapping
 uv run --env-file .env python -m factsfirst.baseline --engine jev --criteria types    # or plain
 uv run --env-file .env python -m factsfirst.baseline --engine claude --criteria types
+uv run --env-file .env python -m factsfirst.leancheck --n 300                         # lean vs Baly et al.
 ```
 
 ## Limits
@@ -63,4 +92,15 @@ uv run --env-file .env python -m factsfirst.baseline --engine claude --criteria 
   "no article" state with the selection and paste fallbacks.
 - Neutral wording swaps only words that sit inside one text node; a loaded word split by
   markup stays highlighted but unchanged.
+- Lean: an estimate from one article's text. Straight reporting from a partisan outlet reads
+  as "no clear lean", by design. An outlet's dot rests on a handful of recent articles, and
+  outlets with fewer than three scored articles are not plotted.
+- The reader's dot covers every article they open at an outlet in `outlets.json` while the extension is installed (one Claude call each, once per article), plus links pasted into the app. Switch it off under Chart, "Add every news article I open".
+- Paywalled outlets (NYT, WaPo, WSJ, Politico) appear in stories but their articles often
+  cannot be read, so they are missing from briefs and from the chart.
+- Feed terms: several outlets allow personal, non-commercial use only. Fine for a local demo;
+  a product would need licences.
+- Name-swap and flip lines appear only when hiding names or swapping the group moves the
+  local model's score by 0.2 or more.
+- X: text posts only, accuracy unmeasured.
 - Labels are about wording, not truth: claims are "as stated in the article, not checked".

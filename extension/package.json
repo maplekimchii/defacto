@@ -6,7 +6,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",
-    "test": "node --test public/*.test.cjs"
+    "test": "node --test public/*.test.cjs src/*.test.mjs"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.20",

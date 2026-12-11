@@ -107,3 +107,81 @@ def test_coverage_route_reports_an_unreadable_pasted_url(client, monkeypatch):
     monkeypatch.setattr(coverage, "fetch_article", lambda url: None)
     body = client.post("/coverage", json={"title": "T", "text": "x", "url": "u", "compare_url": "https://www.foxnews.com/b"}).json()
     assert body["articles"] == [] and "could not read" in body["message"].lower()
+
+
+def test_brief_keeps_same_event_articles_and_names_who_reported_each_sentence():
+    arts = [
+        {"title": "A", "text": "a", "url": "https://www.foxnews.com/a", "outlet": "Fox News", "lean": "right", "image": None},
+        {"title": "B", "text": "b", "url": "https://www.cnn.com/b", "outlet": "CNN", "lean": "left", "image": None},
+        {"title": "C", "text": "c", "url": "https://www.bbc.com/c", "outlet": "BBC", "lean": "centre", "image": None},
+    ]
+    reply = json.dumps({
+        "headline": "Senator announces run",
+        "same_event": [0, 1],
+        "sentences": [
+            {"text": "She will run in 2028.", "articles": [0, 1]},
+            {"text": "A poll had her ahead.", "articles": [0, 2, 7]},
+            {"text": "From the dropped article only.", "articles": [2]},
+        ],
+    })
+    out = coverage.brief(arts, call=lambda *a: reply)
+    assert out["headline"] == "Senator announces run"
+    assert [a["outlet"] for a in out["articles"]] == ["Fox News", "CNN"]
+    # `sources` index into out["articles"]; a sentence resting only on a dropped article is dropped.
+    assert out["sentences"] == [
+        {"text": "She will run in 2028.", "sources": [0, 1], "para": 0, "body": True},
+        {"text": "A poll had her ahead.", "sources": [0], "para": 0, "body": False},
+    ]
+
+
+def test_brief_is_none_when_claude_declines():
+    assert coverage.brief([{"title": "A", "text": "a", "url": "u", "outlet": "o", "lean": None}], call=lambda *a: None) is None
+
+
+def test_brief_marks_where_paragraphs_start():
+    arts = [{"title": "A", "text": "a", "url": "https://www.cnn.com/a", "outlet": "CNN", "lean": "left", "image": None}]
+    reply = json.dumps({"headline": "H", "same_event": [0], "sentences": [
+        {"text": "One.", "articles": [0], "new_paragraph": False},
+        {"text": "Two.", "articles": [0], "new_paragraph": True},
+    ]})
+    assert [s["para"] for s in coverage.brief(arts, call=lambda *a: reply)["sentences"]] == [0, 1]
+
+
+TWO = [
+    {"title": "A", "text": "a", "url": "https://www.foxnews.com/a", "outlet": "Fox News", "lean": "right", "image": None},
+    {"title": "B", "text": "b", "url": "https://www.cnn.com/b", "outlet": "CNN", "lean": "left", "image": None},
+]
+
+
+def test_brief_body_keeps_a_one_outlet_claim_only_when_the_sentence_names_that_outlet():
+    reply = json.dumps({"headline": "H", "same_event": [0, 1], "sentences": [
+        {"text": "Both say this.", "articles": [0, 1], "new_paragraph": False},
+        {"text": "Fox News reported a detail.", "articles": [0], "new_paragraph": False},
+        {"text": "An unattributed detail.", "articles": [1], "new_paragraph": False},
+    ] + [{"text": f"More {i}.", "articles": [0, 1], "new_paragraph": False} for i in range(3)]})
+    assert [s["body"] for s in coverage.brief(TWO, call=lambda *a: reply)["sentences"]][:3] == [True, True, False]
+
+
+def test_brief_asks_again_once_when_several_outlets_yield_a_stub():
+    short = json.dumps({"headline": "H", "same_event": [0, 1], "sentences": [{"text": "One.", "articles": [0, 1], "new_paragraph": False}]})
+    full = json.dumps({"headline": "H", "same_event": [0, 1], "sentences": [{"text": f"S{i}.", "articles": [0, 1], "new_paragraph": False} for i in range(6)]})
+    replies = [short, full]
+    assert len(coverage.brief(TWO, call=lambda *a: replies.pop(0))["sentences"]) == 6
+    replies = [short, short, full]
+    assert len(coverage.brief(TWO, call=lambda *a: replies.pop(0))["sentences"]) == 1 and len(replies) == 1
+
+
+def test_slant_rewrites_the_body_and_keeps_only_loaded_phrases_that_are_in_its_text():
+    b = {"headline": "H", "sentences": [{"text": "A.", "sources": [0, 1], "para": 0, "body": True}, {"text": "Aside.", "sources": [0], "para": 0, "body": False},
+                                        {"text": "B.", "sources": [0], "para": 1, "body": True}]}
+    asked = []
+    reply = json.dumps({"headline": "Regime does A", "paragraphs": ["The regime did A.", " ", "B, critics admit."], "loaded": ["regime", "admit", "not there", "regime"]})
+
+    def call(system, messages, schema):
+        asked.append((system, messages[0]["content"]))
+        return reply
+
+    out = coverage.slant(b, "-2", call=call)
+    assert out == {"headline": "Regime does A", "paragraphs": ["The regime did A.", "B, critics admit."], "loaded": ["regime", "admit"]}
+    assert "strongly left-leaning" in asked[0][0] and asked[0][1] == "Headline: H\n\nA.\n\nB."  # the aside is not part of the article
+    assert coverage.slant(b, "1", call=lambda *a: None) is None

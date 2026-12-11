@@ -46,7 +46,12 @@ SYSTEM = (
     "- sourcing: whether the people quoted or cited come overwhelmingly from one side of the story. "
     "one_sided is true only when the article quotes several people from one side and none or almost "
     "none from the other; summary is one plain sentence, e.g. 'Quotes three critics of the bill and "
-    "no supporters.' Count people, not sentences."
+    "no supporters.' Count people, not sentences.\n"
+    "- swap: for each sentence you listed in bias or that has a loaded word, outside quotations: names, every "
+    "person, organisation (org) and country it names, copied exactly; and flipped, only when the sentence makes "
+    "a claim about a social group (a gender, race, religion, nationality, age group or party): the same sentence "
+    "with that group swapped for its counterpart (women to men, Democrats to Republicans) and nothing else "
+    "changed; null otherwise. Leave out sentences with no names and no group."
 )
 
 BIAS_ITEMS = {
@@ -82,7 +87,7 @@ ARTICLE_BIAS_ITEMS = {
 SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["headline", "claims", "neutral", "bias", "sourcing"],
+    "required": ["headline", "claims", "neutral", "bias", "sourcing", "swap"],
     "properties": {
         "headline": {"type": "string"},
         "claims": {
@@ -98,6 +103,21 @@ SCHEMA = {
             },
         },
         "bias": ARTICLE_BIAS_ITEMS,
+        "swap": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["sentence_id", "names", "flipped"],
+                "properties": {
+                    "sentence_id": {"type": "integer"},
+                    "names": {"type": "array", "items": {
+                        "type": "object", "additionalProperties": False, "required": ["text", "kind"],
+                        "properties": {"text": {"type": "string"}, "kind": {"type": "string", "enum": ["person", "org", "country"]}}}},
+                    "flipped": NULLABLE_STRING,
+                },
+            },
+        },
         "sourcing": {
             "type": "object",
             "additionalProperties": False,
@@ -128,6 +148,7 @@ class Rewrite:
     neutral: dict[int, dict[str, str]] = field(default_factory=dict)
     bias: dict[int, list[dict]] = field(default_factory=dict)  # sentence id -> [{type, quote, start, end, why, neutral, attributed_to}]
     sourcing: dict | None = None  # {one_sided, summary}: who the article quotes
+    swap: dict[int, dict] = field(default_factory=dict)  # sentence id -> {names: [{text, kind}], flipped}: see swap.py
 
 
 def build_messages(title: str, sentences: list[str], labels: list[Labels], loaded: dict[int, list[LoadedWord]]) -> list[dict]:
@@ -183,6 +204,10 @@ def parse_rewrite(raw: str, sentences: list[str]) -> Rewrite:
         neutral=neutral,
         bias=parse_bias(obj.get("bias", []), sentences),
         sourcing=obj.get("sourcing"),
+        swap={
+            w["sentence_id"]: {"names": [n for n in w.get("names", []) if n.get("text") and n["text"] in sentences[w["sentence_id"]]], "flipped": w.get("flipped")}
+            for w in obj.get("swap", []) if 0 <= w.get("sentence_id", -1) < n_sentences
+        },
     )
 
 
@@ -210,7 +235,7 @@ def _call(system: str, messages: list[dict], schema: dict) -> str | None:
     import anthropic
 
     gw = gateway()
-    client = anthropic.Anthropic(timeout=30, max_retries=1, **gw)
+    client = anthropic.Anthropic(timeout=90, max_retries=1, **gw)
     # Server-side fallback is Anthropic-only; OpenRouter rejects the request with it.
     fallback = {} if gw else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
     resp = client.beta.messages.create(

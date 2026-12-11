@@ -1,0 +1,31 @@
+{
+ "dataset": "Baly et al. 2020, media split, test",
+ "model": "claude-opus-5-5",
+ "outlet_names_hidden": true,
+ "n": 300,
+ "accuracy": 0.57,
+ "macro_recall": 0.618,
+ "recall": {
+  "left": 0.408,
+  "centre": 0.923,
+  "right": 0.523
+ },
+ "no_signal": 42,
+ "confusion": {
+  "left": {
+   "left": 42,
+   "centre": 61,
+   "right": 0
+  },
+  "centre": {
+   "left": 5,
+   "centre": 60,
+   "right": 0
+  },
+  "right": {
+   "left": 2,
+   "centre": 61,
+   "right": 69
+  }
+ }
+}

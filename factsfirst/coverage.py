@@ -28,6 +28,7 @@ UA = {
 NOT_ARTICLE = re.compile(r"/(video|videos|live|watch|live-news|gallery|podcast)s?/", re.I)
 MIN_CHARS = 800  # shorter than this is a paywall stub, a video page or a teaser
 MAX_CHARS = 7000  # per article sent to Claude
+MAX_ARTICLES = 12  # outlets read for one story's rewrite
 TRIES = 4  # candidates fetched per lean before giving up
 SEARCH_TRIES = 3
 
@@ -175,3 +176,110 @@ def compare(this: dict, others: list[dict], call=rewrite._call) -> dict:
         elif elsewhere and 0 not in cited:
             out["not_here"].append({"text": c["text"], "sources": [{k: others[i - 1].get(k) for k in ("outlet", "lean", "url")} for i in elsewhere]})
     return out
+
+
+BRIEF_SYSTEM = (
+    "You write one neutral news brief from several outlets' articles about what should be the same event.\n"
+    "- same_event: the numbers of the articles that report the same event as the majority (the same "
+    "announcement, vote, incident or ruling, not merely the same topic). Use only these.\n"
+    "- headline: a plain, neutral headline for the event.\n"
+    "- sentences: the article itself, rewritten in full so the reader needs no other: 12 to 24 sentences in 4 to 7 short paragraphs, "
+    "the most important facts in the first paragraph, then detail, reaction and what happens next. Set "
+    "new_paragraph to true on the first sentence of every paragraph after the first. Each sentence states "
+    "checkable facts (who, what, when, where, numbers, what someone said or did) in plain neutral words: no "
+    "loaded adjectives, no judgment, quotes attributed to their speaker. For each sentence list the numbers of "
+    "EVERY article that states those facts, in any wording; read each article again before leaving it off. "
+    "Build the brief on what the outlets agree on: facts that two or more articles state come first and carry "
+    "the story. Read every sentence of every article before you write, so no supported fact is missed. "
+    "Include a fact only one article reports when it matters for understanding the event, place it after the "
+    "supported facts of its paragraph, and name that outlet inside the sentence, exactly as it is named in "
+    "the ARTICLE line ('Fox News reported that ...'), so the reader knows it rests on one outlet. Never add a "
+    "fact that is in none of the articles, and do not judge which article is right."
+)
+BRIEF_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["headline", "same_event", "sentences"],
+    "properties": {
+        "headline": {"type": "string"},
+        "same_event": {"type": "array", "items": {"type": "integer"}},
+        "sentences": {
+            "type": "array",
+            "items": {"type": "object", "additionalProperties": False, "required": ["text", "articles", "new_paragraph"],
+                      "properties": {"text": {"type": "string"}, "articles": {"type": "array", "items": {"type": "integer"}}, "new_paragraph": {"type": "boolean"}}},
+        },
+    },
+}
+
+
+def brief(articles: list[dict], call=rewrite._call) -> dict | None:
+    """One neutral brief from several articles: {headline, articles, sentences: [{text, sources, para, body}]},
+    where `sources` are positions in the returned `articles` and `para` numbers the paragraph. `body` is
+    False for a claim only one outlet reports that does not name that outlet in its own words: it is
+    listed beside the article, not written into it. None when Claude declines."""
+    parts = [f"ARTICLE {i} ({a['outlet']})\nHeadline: {a['title']}\n{a['text'][:MAX_CHARS]}" for i, a in enumerate(articles)]
+    for _ in range(2):  # several outlets and under five sentences is a stub: ask once more
+        raw = call(BRIEF_SYSTEM, [{"role": "user", "content": "\n\n---\n\n".join(parts)}], BRIEF_SCHEMA)
+        if not raw:
+            return None
+        obj = rewrite._json(raw)
+        if len(articles) < 2 or len(obj.get("sentences", [])) >= 5:
+            break
+    same = sorted({i for i in obj.get("same_event", []) if 0 <= i < len(articles)})
+    at = {i: n for n, i in enumerate(same)}
+    sentences, para = [], 0
+    for n, s in enumerate(obj.get("sentences", [])):
+        para += bool(n and s.get("new_paragraph"))
+        sentences.append({"text": s["text"], "sources": sorted(at[i] for i in set(s.get("articles", [])) if i in at), "para": para})
+    for s in sentences:
+        only = articles[same[s["sources"][0]]]["outlet"] if len(s["sources"]) == 1 and len(same) > 1 else None
+        s["body"] = not only or only.lower().removeprefix("the ") in s["text"].lower()
+    return {
+        "headline": obj.get("headline", ""),
+        "articles": [{k: articles[i].get(k) for k in ("outlet", "lean", "url", "title", "image")} for i in same],
+        "sentences": [s for s in sentences if s["sources"]],
+    }
+
+
+# The same brief as outlets of four leans would word it: the reader moves a slider and watches the framing change.
+SLANTS = {
+    "-2": "a strongly left-leaning outlet. The slant is plain to any reader: charged word choice, the left's framing of who is responsible, the facts the left cares about first",
+    "-1": "a slightly left-leaning outlet. The slant is subtle: a few word choices, the order of emphasis, whose view frames the story",
+    "1": "a slightly right-leaning outlet. The slant is subtle: a few word choices, the order of emphasis, whose view frames the story",
+    "2": "a strongly right-leaning outlet. The slant is plain to any reader: charged word choice, the right's framing of who is responsible, the facts the right cares about first",
+}
+SLANT_SYSTEM = (
+    "You show a reader how framing changes a news story. You receive a neutral news brief. Rewrite it as it "
+    "would read in {who}.\n"
+    "Change only framing: word choice, verbs of attribution (said versus claimed or admitted), labels for people "
+    "and groups, which fact leads a paragraph, and whose view is given as the frame. Keep every fact, number, "
+    "name and quotation of the brief; add no fact and no quotation, and drop none. It stays a news article, not "
+    "an opinion column: no first person, no invented detail. Keep the same number of paragraphs.\n"
+    "Return the headline, the paragraphs, and `loaded`: up to 14 short phrases (one to five words), copied "
+    "character for character from your text, that carry the slant."
+)
+SLANT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["headline", "paragraphs", "loaded"],
+    "properties": {"headline": {"type": "string"}, "paragraphs": {"type": "array", "items": {"type": "string"}},
+                   "loaded": {"type": "array", "items": {"type": "string"}}},
+}
+
+
+def slant(brief: dict, side: str, call=rewrite._call) -> dict | None:
+    """{headline, paragraphs, loaded} for one key of SLANTS; None when Claude declines or returns no text.
+    `loaded` keeps only phrases that really are in the returned text."""
+    paras: dict[int, list[str]] = {}
+    for s in brief["sentences"]:
+        if s.get("body", True):
+            paras.setdefault(s.get("para", 0), []).append(s["text"])
+    body = "\n\n".join(" ".join(p) for _, p in sorted(paras.items()))
+    raw = call(SLANT_SYSTEM.format(who=SLANTS[side]), [{"role": "user", "content": f"Headline: {brief['headline']}\n\n{body}"}], SLANT_SCHEMA)
+    obj = rewrite._json(raw) if raw else {}
+    paragraphs = [p.strip() for p in obj.get("paragraphs", []) if p.strip()]
+    if not paragraphs:
+        return None
+    text = "\n".join([obj.get("headline", ""), *paragraphs])
+    return {"headline": obj.get("headline") or brief["headline"], "paragraphs": paragraphs,
+            "loaded": [w for w in dict.fromkeys(w.strip() for w in obj.get("loaded", [])) if w and w in text]}
