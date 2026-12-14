@@ -44,6 +44,10 @@ no check that a text is political. The app shows it on the article meter ("Our m
 still there when Claude cannot be reached, and on the chart as an axis and the preset
 "Claude against our model".
 
+`notebooks/train_direction.ipynb` trains the next version on a Colab GPU: ModernBERT
+fine-tuned on whole articles (up to 2,048 tokens) from the Article-Bias-Prediction set,
+tested on outlets it never saw. Not trained yet; the app does not use it.
+
 ## Layout
 
 - `factsfirst/`: FastAPI server. `engines.py` (local classifiers), `highlight.py` (SHAP
