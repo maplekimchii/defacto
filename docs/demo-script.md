@@ -37,7 +37,7 @@ Open a story with coverage from both sides. Good candidate today: "Supreme Court
 
 Drag the five-step slider to Left, then to Right.
 
-- The headline and text change at once.
+- The headline and text change at once. The photo changes too: at Neutral the page shows the photo each side's outlets chose, side by side; slid left or right it shows that side's photo.
 - Shaded phrases are reworded. Underlined text was added. A list shows the neutral sentences that were left out.
 - Line to say: "Same event. Framing is three moves: change the words, add background, leave facts out. Here you can see each one."
 
@@ -54,9 +54,9 @@ Back on Today, open "Blind spots", or point at a badged story.
 
 Open Chart.
 
-- Each dot is an outlet, placed from its articles' text. Your own dot is the average of what you read.
+- It opens in 3D: economic lean across, loaded wording up, social lean in depth. Each dot is an outlet, placed from its articles' text. Drag once to turn it, then point at one outlet.
 - Click "Claude against our model": two independent readings of the same outlets, close to the diagonal.
-- Optional: the 3D preset. It looks good, and it is the riskiest thing to drive live. Skip it if you are short on time.
+- Open "Your reading": every article you opened is a dot in its own 3D chart, with your average. This is where your own dot now lives.
 
 ### 6. Close (15 seconds)
 

@@ -26,7 +26,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LeanChart, METRICS, PRESETS } from "./LeanChart.jsx";
 import { LeanChart3D } from "./LeanChart3D.jsx";
-import { RATED_MIN, SERVED_MIN, blindSpot, layers, leanWords, nextStory, paragraphs, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
+import { RATED_MIN, SERVED_MIN, blindSpot, layers, leanWords, nextStory, paragraphs, photos, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
 
 const API = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
 const LEAN_TOKEN = { left: "blue", centre: "gray", right: "red" };
@@ -413,8 +413,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
   const top = brief.sentences[brief.standout];
   const rank = (s) => (s === top ? 0 : s.body === false ? 1 : 2);
   const alone = all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).sort((a, b) => rank(a) - rank(b)) : [];
-  const pictured = brief.articles.find((a) => a.image);
-  const photo = pictured?.image;
+  const shots = photos(brief.articles, slant);
   const hasSlants = !!slants && Object.keys(SLANT_OUTLET).every((k) => slants[k]);
   const version = slant && hasSlants ? { added: [], left_out: [], isOld: !slants[slant].added, ...slants[slant] } : null; // isOld: saved before versions said what they added and left out
   const openArticle = (a) => onRead(a.title || a.outlet, { article: a.url });
@@ -450,7 +449,15 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
             containerStyle={{ paddingInline: 14 }}
             disabledMessage={!slants ? "Writing the left and right versions…" : slants.failed ? "The server did not answer. Restart it, then reload." : "This rewrite is too short to reframe."}
           />
-          {photo && <Photo src={photo} ratio={16 / 9} by={pictured.outlet} />}
+          {shots.length === 1 && <Photo src={shots[0].image} ratio={16 / 9} by={slant ? `${shots[0].outlet}, the photo ${shots[0].lean === "centre" ? "an outlet" : `a ${shots[0].lean}-rated outlet`} chose` : shots[0].outlet} />}
+          {shots.length > 1 && (
+            <VStack gap={1}>
+              <div style={{ display: "grid", gridTemplateColumns: `repeat(${shots.length}, minmax(0, 1fr))`, gap: 8 }}>
+                {shots.map((a) => <Photo key={a.image} src={a.image} ratio={4 / 3} by={`${a.outlet} (${a.lean})`} />)}
+              </div>
+              <Text type="supporting" color="secondary">The photo each side's outlets chose for this story. Slide left or right to see one side's.</Text>
+            </VStack>
+          )}
           {all === 1 && <Banner status="warning" title="No other outlet's coverage of this event was found" description="The brief below rests on one article." />}
           <Switch
             label="Show who reported what"

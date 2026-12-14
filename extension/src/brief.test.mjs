@@ -140,3 +140,13 @@ test("blindSpot names the side that is missing from a story the other side cover
   assert.equal(blindSpot({ left: 1, centre: 3, right: 0 }), null);
   assert.equal(blindSpot({ left: 3, centre: 0, right: 1 }), null);
 });
+
+test("a slanted version shows that side's photo, the neutral one a photo from each side", async () => {
+  const { photos } = await import("./brief.js");
+  const articles = [{ outlet: "A", lean: "right", image: "r.jpg" }, { outlet: "B", lean: "left", image: "l.jpg" }, { outlet: "C", lean: "left", image: "l2.jpg" }, { outlet: "D", lean: "centre" }];
+  assert.deepEqual(photos(articles, -2).map((a) => a.outlet), ["B"]);
+  assert.deepEqual(photos(articles, 1).map((a) => a.outlet), ["A"]);
+  assert.deepEqual(photos(articles, 0).map((a) => a.outlet), ["B", "A"]);
+  assert.deepEqual(photos([{ outlet: "A", lean: "right", image: "r.jpg" }], -1).map((a) => a.outlet), ["A"]); // no left photo: any photo
+  assert.deepEqual(photos([{ outlet: "D", lean: "centre" }], 0), []);
+});

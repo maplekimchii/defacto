@@ -147,3 +147,15 @@ export const layers = (text, loaded, added) => {
 
 // The side that is not covering a story two or more outlets of the other side cover: "left", "right" or null.
 export const blindSpot = (split) => (split.left >= 2 && !split.right ? "right" : split.right >= 2 && !split.left ? "left" : null);
+
+// The photos to show with a story. A slanted version (slant below or above 0) shows the photo an outlet on that
+// side chose; the neutral version shows one from each side that has one, so the choices sit side by side.
+// Falls back to any photo when that side has none. Each is {image, outlet, lean}.
+export function photos(articles, slant = 0) {
+  const seen = new Set();
+  const pictured = articles.filter((a) => a.image && !seen.has(a.image) && seen.add(a.image));
+  const from = (lean) => pictured.find((a) => a.lean === lean);
+  if (slant) return [from(slant < 0 ? "left" : "right") || pictured[0]].filter(Boolean);
+  const each = ["left", "centre", "right"].map(from).filter(Boolean);
+  return each.length ? each : pictured.slice(0, 1);
+}
