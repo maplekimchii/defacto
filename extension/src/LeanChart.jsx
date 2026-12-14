@@ -25,12 +25,9 @@ export const METRICS = {
 };
 // Ready-made charts: `x` runs across, `y` up, and `z`, when there is one, into the page (3D).
 export const PRESETS = [
-  { name: "Lean and loaded wording", x: "tilt", y: "loaded", z: null },
-  { name: "Lean and opinion", x: "tilt", y: "opinion", z: null },
-  { name: "Economic and social lean", x: "economic", y: "social", z: null },
-  { name: "Lean and story choice", x: "tilt", y: "choice", z: null },
-  { name: "Claude against our model", x: "tilt", y: "local", z: null },
   { name: "3D", x: "economic", y: "loaded", z: "social" },
+  { name: "Lean and loaded wording", x: "tilt", y: "loaded", z: null },
+  { name: "Claude against our model", x: "tilt", y: "local", z: null },
 ];
 export const show = (key, v) => (METRICS[key].share ? pct(v) : num(v));
 

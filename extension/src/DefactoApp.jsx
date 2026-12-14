@@ -42,7 +42,7 @@ async function api(path, body, method) {
 // An outlet's name in its rating colour: opens the article at the outlet, or here when `onOpen` is given.
 const OutletToken = ({ a, onOpen }) => <Token size="sm" color={LEAN_TOKEN[a.lean] || "default"} label={a.outlet} {...(onOpen ? { onClick: () => onOpen(a) } : { href: a.url })} />;
 
-const VIEWS = ["stories", "read", "chart", "feeds"];
+const VIEWS = ["stories", "read", "chart", "history", "feeds"];
 const loadSeen = () => { try { return new Set(JSON.parse(localStorage.getItem("defacto.seen") || "[]")); } catch { return new Set(); } };
 
 export function DefactoApp() {
@@ -105,6 +105,7 @@ export function DefactoApp() {
               <SegmentedControlItem value="stories" label="Today" />
               <SegmentedControlItem value="read" label="Read" />
               <SegmentedControlItem value="chart" label="Chart" />
+              <SegmentedControlItem value="history" label="Your reading" />
               <SegmentedControlItem value="feeds" label="Your feeds" />
             </SegmentedControl>
             <HStack gap={2} vAlign="end">
@@ -119,6 +120,7 @@ export function DefactoApp() {
           {view === "stories" && <Stories feed={feed} setFeed={setFeed} error={feedError} seen={seen} onOpen={openStory} onRead={read} />}
           {view === "read" && <Read reading={reading} onRead={read} upNext={upNext} onOpen={openStory} onBack={() => setView("stories")} />}
           {view === "chart" && <Chart />}
+          {view === "history" && <History />}
           {view === "feeds" && <Feeds />}
         </LayoutContent>
       }
@@ -665,26 +667,23 @@ const DOT_COLOR = { left: "var(--color-data-categorical-blue)", centre: "var(--c
 
 function Chart() {
   const [data, setData] = useState(null);
-  const [settings, setSettings] = useState(null);
   // Which reading goes on which axis; `z` (depth) is null for a flat chart. Kept between visits.
   const [plot, setPlot] = useState(() => {
-    try { const kept = JSON.parse(localStorage.getItem("defacto.chart")); if (METRICS[kept.x] && METRICS[kept.y] && (kept.z == null || METRICS[kept.z])) return kept; } catch { /* nothing kept */ }
+    try { const kept = JSON.parse(localStorage.getItem("defacto.chart.2")); if (METRICS[kept.x] && METRICS[kept.y] && (kept.z == null || METRICS[kept.z])) return kept; } catch { /* nothing kept */ }
     return PRESETS[0];
   });
-  const choose = (next) => { setPlot(next); try { localStorage.setItem("defacto.chart", JSON.stringify(next)); } catch { /* private mode */ } };
+  const choose = (next) => { setPlot(next); try { localStorage.setItem("defacto.chart.2", JSON.stringify(next)); } catch { /* private mode */ } };
   const [kind, setKind] = useState("all"); // which of an outlet's articles count: all, news reports, opinion pieces
-  const [mine, setMine] = useState(true); // a small dot for each article the reader opened
   const [margins, setMargins] = useState(false);
   const load = useCallback(() => api(kind === "all" ? "/chart" : `/chart?kind=${kind}`).then(setData).catch(() => setData({ error: true })), [kind]);
-  useEffect(() => { load(); api("/settings").then(setSettings).catch(() => {}); }, [load]);
+  useEffect(() => { load(); }, [load]);
 
   if (!data) return <Loading label="Loading the chart…" />;
   if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
-  const { reader, articles, agreement, agreement_local: own } = data;
+  const { agreement, agreement_local: own } = data;
   const keys = [plot.x, plot.y, plot.z].filter(Boolean);
   const whole = (o) => keys.every((k) => o[k] != null);
   const outlets = plottable(data.outlets, plot.x, plot.y).filter(whole);
-  const you = reader && whole(reader) ? reader : null;
   const about = `Across: ${METRICS[plot.x].about}. Up: ${METRICS[plot.y].about}.${plot.z ? ` In depth: ${METRICS[plot.z].about}. Drag to turn it.` : ""}`;
   const preset = PRESETS.find((p) => p.x === plot.x && p.y === plot.y && p.z === plot.z);
   // One reading per axis: a reading already on another axis cannot be picked again.
@@ -698,7 +697,7 @@ function Chart() {
       <Section dividers={["bottom"]}>
         <VStack gap={3}>
           <VStack gap={1}>
-            <Heading level={2}>Where outlets write from, and where you read</Heading>
+            <Heading level={2}>Where outlets write from</Heading>
             <Text type="supporting" color="secondary">{about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements: point at a dot to see the range its true place is likely in.</Text>
           </VStack>
           <HStack style={{ overflowX: "auto", scrollbarWidth: "none" }}>
@@ -719,11 +718,10 @@ function Chart() {
               <SegmentedControlItem value="news" label="News reports" />
               <SegmentedControlItem value="opinion" label="Opinion pieces" />
             </SegmentedControl>
-            {!plot.z && <Switch label="Each article I read" size="sm" value={mine} onChange={setMine} />}
             {!plot.z && <Switch label="How sure, for every outlet" size="sm" value={margins} onChange={setMargins} />}
           </HStack>
           {kind !== "all" && <Text type="supporting" color="secondary">An opinion piece is one its outlet files under opinion, or one where at least half of the writer's own sentences are not plain fact. Everything else counts as a news report.</Text>}
-          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} reader={you} x={plot.x} y={plot.y} z={plot.z} /> : <LeanChart outlets={outlets} reader={you} x={plot.x} y={plot.y} articles={mine ? articles : []} isMarginShown={margins} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
+          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} x={plot.x} y={plot.y} z={plot.z} label="Outlets" /> : <LeanChart outlets={outlets} x={plot.x} y={plot.y} isMarginShown={margins} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
           {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
           {agreement?.n >= 5 && (
             <Text>{`A check on the lean: read from the text alone, with outlet names hidden, ${agreement.agree} of ${agreement.n} outlets land on the side AllSides rates them (left, centre or right). ${agreement.opposite} land${agreement.opposite === 1 ? "s" : ""} on the opposite side.`}</Text>
@@ -731,8 +729,36 @@ function Chart() {
           {own?.n >= 5 && (
             <Text>{`The same check on defacto's own model, which runs on this machine without Claude: ${own.agree} of ${own.n} outlets on their rated side, ${own.opposite} on the opposite side. Its calibration was fitted on these outlets, so read it as a little flattering.`}</Text>
           )}
+        </VStack>
+      </Section>
+    </VStack>
+  );
+}
+
+// The reader's own history: every article they opened as a dot in three dimensions, then the list itself.
+function History() {
+  const [data, setData] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const load = useCallback(() => api("/chart").then(setData).catch(() => setData({ error: true })), []);
+  useEffect(() => { load(); api("/settings").then(setSettings).catch(() => {}); }, [load]);
+
+  if (!data) return <Loading label="Loading your reading…" />;
+  if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
+  const { reader, articles } = data;
+  // An article with no clear lean sits on the middle line; one the wording models could not score is left out.
+  const dots = articles.filter((a) => a.loaded != null && a.opinion != null).map((a) => ({ ...a, id: a.url, tilt: a.tilt ?? 0 }));
+  const you = reader && ["tilt", "loaded", "opinion"].every((k) => reader[k] != null) ? reader : null;
+  return (
+    <VStack gap={0}>
+      <Section dividers={["bottom"]}>
+        <VStack gap={3}>
+          <VStack gap={1}>
+            <Heading level={2}>Where you read</Heading>
+            <Text type="supporting" color="secondary">Each dot is one article you opened. Across: how far it leans, estimated from its text with outlet names hidden; an article with no clear lean sits on the middle line. Up: its share of loaded wording. In depth: its share of opinion. Dot colour is the outlet's published AllSides rating. Drag to turn it.</Text>
+          </VStack>
+          {dots.length ? <LeanChart3D outlets={dots} reader={you} x="tilt" y="loaded" z="opinion" label="The articles you read and your average" /> : <EmptyState isCompact title="Nothing read yet" description="Read news articles with the extension installed, or paste a link above." />}
           {reader
-            ? <Text>{`Your dot is the average of ${reader.scored} article${reader.scored === 1 ? "" : "s"} you read that showed a lean (${reader.n} read in all).`}</Text>
+            ? <Text>{`Your dot is the average of what you read: ${reader.scored} article${reader.scored === 1 ? "" : "s"} showed a lean, of ${reader.n} read in all.`}</Text>
             : <Text color="secondary">You have no dot yet: read news articles with the extension installed, or paste a link above.</Text>}
         </VStack>
       </Section>
