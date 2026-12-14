@@ -36,7 +36,7 @@ A third local model gives a second opinion on direction, with no Claude call
 (CC BY-NC 4.0, non-commercial) with two changes: it reads each paragraph with outlet names
 hidden and averages them, and a small calibration layer (`factsfirst/direction.json`)
 corrects its habit of calling most news left. `uv run python -m factsfirst.direction` fits
-that layer on the saved articles against each outlet's AllSides rating and rescoring them.
+that layer on the saved articles against each outlet's AllSides rating and scores them again.
 Checked with each outlet held out of the fit: 22 of 29 outlets land on their rated side, 1
 on the opposite side (Claude: 22 of 27, none opposite), but only 59% of single articles
 match their outlet's side, so it is a reading of outlets more than of one article. It has
