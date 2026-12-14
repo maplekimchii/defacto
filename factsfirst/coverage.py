@@ -344,7 +344,7 @@ def alone(brief: dict) -> list[int]:
     return [n for n, s in enumerate(brief["sentences"]) if len(s["sources"]) == 1] if len(brief["articles"]) > 1 else []
 
 
-def standout(brief: dict, call=rewrite._call) -> int | None:
+def standout(brief: dict, call=rewrite.cheap) -> int | None:
     """Index, in the brief's sentences, of the single-outlet fact a reader would most regret missing.
     The only one when there is one; None when there is none or Claude gives no usable answer."""
     ids = alone(brief)

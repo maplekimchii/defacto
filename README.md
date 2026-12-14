@@ -23,7 +23,11 @@ trained models, and when it says left or right it agrees with the label 94% of t
 
 Two classifiers from [newsChecker](https://github.com/maplekimchii/newsChecker)
 (DeBERTa-v3-base, trained on BABE) do the labelling locally. Claude (`claude-opus-5-5`)
-writes the claims, the neutral headline and the neutral replacements. Jev (TypeSafe)
+writes the claims, the neutral headline and the neutral replacements, the story
+rewrites and their slanted versions, and estimates lean. The two sorting tasks, grouping
+headlines into stories and picking the single-outlet fact to show first, run on
+`claude-haiku-5-5`, about 40 times cheaper per token. A story keeps its saved rewrite
+when more outlets join it, so it is not written again. Jev (TypeSafe)
 is a switchable second engine, and the evaluation baseline (`RESULTS.md`).
 
 ## Layout

@@ -11,7 +11,9 @@ from factsfirst.biases import BIAS_TYPES, describe
 from factsfirst.engines import Labels
 from factsfirst.highlight import LoadedWord
 
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-5"  # writing: the story rewrite, its slanted versions, neutral rewording
+CHEAP = "claude-haiku-5-5"  # sorting: grouping headlines into stories, picking a fact. About 40 times cheaper per token.
+# Lean estimates stay on MODEL: on 22 articles the cheap model put 3 on the opposite side from MODEL and agreed on the label for 13.
 
 SYSTEM = (
     "You help readers see a news article's facts before its framing. You receive the article's "
@@ -230,7 +232,7 @@ def rewrite(title: str, sentences: list[str], labels: list[Labels], loaded: dict
     return None if text is None else parse_rewrite(text, sentences)
 
 
-def _call(system: str, messages: list[dict], schema: dict) -> str | None:
+def _call(system: str, messages: list[dict], schema: dict, model: str = MODEL) -> str | None:
     """Structured-output call; None when Claude refuses."""
     import anthropic
 
@@ -239,7 +241,7 @@ def _call(system: str, messages: list[dict], schema: dict) -> str | None:
     # Server-side fallback is Anthropic-only; OpenRouter rejects the request with it.
     fallback = {} if gw else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
     resp = client.beta.messages.create(
-        model=MODEL,
+        model=model,
         max_tokens=16000,
         system=system,
         messages=messages,
@@ -249,6 +251,11 @@ def _call(system: str, messages: list[dict], schema: dict) -> str | None:
     if resp.stop_reason == "refusal":
         return None
     return next((b.text for b in resp.content if b.type == "text"), "")
+
+
+def cheap(system: str, messages: list[dict], schema: dict) -> str | None:
+    """`_call` on the cheap model, for the high-volume tasks that sort or score and write nothing the reader sees."""
+    return _call(system, messages, schema, CHEAP)
 
 
 # Claude as a bias detector on its own (no classifier labels), for the BABE comparison.

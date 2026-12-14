@@ -124,7 +124,7 @@ CLUSTER_SCHEMA = {
 }
 
 
-def cluster(items: list[dict], call=rewrite._call) -> list[dict]:
+def cluster(items: list[dict], call=rewrite.cheap) -> list[dict]:
     """[{title, items: positions in `items`}] for stories two or more outlets cover, most outlets first."""
     lines = [f"[{n}] ({i['outlet']}) {i['title']}" for n, i in enumerate(items[:MAX_HEADLINES])]
     raw = call(CLUSTER_SYSTEM, [{"role": "user", "content": "\n".join(lines)}], CLUSTER_SCHEMA)
@@ -234,6 +234,20 @@ def _firsts(members: list[dict]) -> list[dict]:
     return [m for m in members if not (m["outlet"] in seen or seen.add(m["outlet"]))][:coverage.MAX_ARTICLES]
 
 
+def _links(members: list[dict], briefs: dict) -> list[str]:
+    """The article links a story's rewrite is built from: one per outlet. A story that already has a rewrite
+    keeps that rewrite's links while at least two, and at least half, of its articles are still in the story,
+    so outlets joining later do not make Claude write the whole story (and its four slanted versions) again."""
+    have = {m["url"] for m in members}
+    best, most = None, 0
+    for key in briefs:
+        urls = key.split("\n")
+        shared = len(have.intersection(urls))
+        if shared > most and shared >= max(2, (len(urls) + 1) // 2):
+            best, most = urls, shared
+    return best or [m["url"] for m in _firsts(members)]
+
+
 def story_urls(url: str) -> list[str]:
     """The links the feed's story holding this article is rewritten from; [] when it is in no story.
     A pasted link then opens the same saved rewrite as the story's card."""
@@ -241,7 +255,7 @@ def story_urls(url: str) -> list[str]:
     for s in f["stories"]:
         members = [f["items"][n] for n in s["items"]]
         if any(_bare(m["url"]) == _bare(url) for m in members):
-            return [m["url"] for m in _firsts(members)]
+            return _links(members, _load("briefs.json", {}))
     return []
 
 
@@ -253,9 +267,8 @@ def card(story: dict, members: list[dict], briefs: dict) -> dict:
     """A story as the feed shows it: one link per outlet (what its rewrite is built from), how many
     left, centre and right outlets cover it, and, once its rewrite is saved, the neutral headline,
     the opening sentence and the claim only one outlet reported that matters most (failing that, the first only one side's outlets reported)."""
-    firsts = _firsts(members)
     out = {
-        "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": [m["url"] for m in firsts],
+        "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": _links(members, briefs),
         "image": next((m["image"] for m in members if m.get("image")), None), "image_by": next((m["outlet"] for m in members if m.get("image")), None),
         "at": max(m["at"] or 0 for m in members),
         "split": {side: len({m["outlet"] for m in members if m["lean"] == side}) for side in coverage.LEANS}, "ready": False,

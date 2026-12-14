@@ -169,3 +169,12 @@ def test_company_scores_each_article_by_which_side_covers_its_story_and_story_ch
     assert "a2" not in got  # one other outlet on the story says too little
     rows = {f"u{n}": {"outlet": "A", "score": -1.0} for n in range(4)} | {f"v{n}": {"outlet": "B", "score": 1.0} for n in range(4)} | {"w": {"outlet": "few", "score": 1.0}}
     assert feeds.story_choice(rows) == {"A": -1.11, "B": 0.89} and feeds.story_choice({}) == {}
+
+
+def test_a_story_keeps_its_saved_rewrite_when_outlets_join_it_later():
+    m = lambda outlet, url: {"outlet": outlet, "lean": "left", "url": url, "at": 1, "image": None, "title": "t"}  # noqa: E731
+    members = [m("A", "a"), m("B", "b"), m("C", "c"), m("A", "a2")]
+    assert feeds._links(members, {}) == ["a", "b", "c"]  # no rewrite yet: one article per outlet
+    assert feeds._links(members, {"a\nb": {}}) == ["a", "b"]  # C joined after the rewrite: not written again
+    assert feeds._links(members, {"a\nx\ny\nz": {}, "b": {}}) == ["a", "b", "c"]  # too little in common with either
+    assert feeds.card({"title": "t"}, members, {"a\nb": {"headline": "H", "articles": [{}, {}], "sentences": [{"text": "S.", "sources": [0, 1]}]}})["urls"] == ["a", "b"]

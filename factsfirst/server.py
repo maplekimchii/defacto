@@ -290,6 +290,7 @@ class ArticleRequest(BaseModel):
     quick: bool = False  # the text only, at once; the app asks again for the marks
 
 
+ANALYSES: dict[str, dict] = {}  # url -> its analysis; same life as ARTICLES
 ARTICLES: dict[str, dict] = {}  # url -> article read for the app; ponytail: grows until restart, LRU if a session runs for days
 
 
@@ -306,8 +307,9 @@ def read_article(req: ArticleRequest) -> dict:
     ARTICLES[req.url] = art
     if req.quick:
         analysis = {"sentences": [{"text": s, "marks": []} for s in split_sentences(art["text"])[:MAX_SENTENCES]]}
-    else:
-        analysis = analyze(AnalyzeRequest(title=art["title"], text=art["text"]))
+    else:  # analyzed once per article: the neutral rewording is a Claude call
+        analysis = ANALYSES.get(req.url) or analyze(AnalyzeRequest(title=art["title"], text=art["text"]))
+        ANALYSES[req.url] = analysis
     paragraphs, n = [], 0
     for line in art["text"].splitlines():
         count = len(split_sentences(line))
