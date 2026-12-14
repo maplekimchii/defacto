@@ -31,7 +31,7 @@ Open a story with coverage from both sides. Good candidate today: "Supreme Court
 
 - Point at the rewrite: one neutral version built from every outlet, facts most outlets support first.
 - Point at the outlet list: tap one to read its own article inside the app.
-- Line to say: "Seven newsrooms, one page, and you can see who reported what."
+- Line to say: "Ten newsrooms, one page, and you can see who reported what."
 
 ### 3. The slider (60 seconds). This is the strongest moment.
 
