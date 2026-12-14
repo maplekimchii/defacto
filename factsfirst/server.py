@@ -243,6 +243,13 @@ def article_lean(req: LeanRequest) -> dict:
             return {"skipped": "unknown outlet"}
         if any(e["url"] == req.url.split("#")[0] and e.get("at_lean") for e in history.entries()):
             return {"skipped": "already read"}
+    # An article already scored (for the outlet chart, or read before) keeps its estimate: one Claude call per article.
+    url = req.url.split("#")[0]
+    known = feeds.leans().get(url) or next((e for e in history.entries() if e["url"] == url and e.get("at_lean")), None)
+    if known and not req.text.strip():
+        out = {"summary": "", **{k: known.get(k) for k in ("economic", "social", "label", "loaded", "opinion")}}
+        history.record({"url": url, "title": known.get("title") or req.title, **out, "at_lean": int(time.time())})
+        return out
     try:
         title, text = req.title, req.text
         if not text.strip():
@@ -443,7 +450,7 @@ def brief_slants(req: BriefRequest) -> dict:
             slants = dict(zip(coverage.SLANTS, pool.map(lambda side: coverage.slant(saved, side), coverage.SLANTS)))
     except Exception as e:
         log.warning("slants failed: %s", e)
-        PAUSE["until"] = time.time() + RETRY_AFTER
+        _pause(e)
         return {"slants": saved.get("slants") or {}}
     if not all(slants.values()):  # all four or none: the slider has no gaps
         return {"slants": saved.get("slants") or {}}
@@ -456,8 +463,15 @@ def brief_slants(req: BriefRequest) -> dict:
 WRITING = threading.Lock()  # one writer at a time for the saved rewrites
 BUSY = {"refresh": False, "prepare": False}
 STALE = 30 * 60
-PAUSE = {"until": 0.0}  # after a failed Claude call (no credit, no network), background writing waits this long
+PAUSE = {"until": 0.0, "why": ""}  # after a failed Claude call (no credit, no network), background writing waits this long
 RETRY_AFTER = 10 * 60
+
+
+def _pause(e: Exception) -> str:
+    """Hold background writing for a while, and say why in words the reader can act on."""
+    broke = "402" in str(e) or "credit" in str(e).lower()
+    PAUSE.update(until=time.time() + RETRY_AFTER, why="The Claude account has no credit left, so nothing new can be written." if broke else "Claude could not be reached, so nothing new can be written.")
+    return PAUSE["why"]
 PREPARE = 14  # top stories rewritten ahead of the reader, so the feed can tease them and they open at once
 
 
@@ -497,7 +511,7 @@ def _refresh() -> None:
         feeds.refresh()
     except Exception as e:
         log.warning("feed refresh failed: %s", e)
-        PAUSE["until"] = time.time() + RETRY_AFTER
+        _pause(e)
     finally:
         BUSY["refresh"] = False
     _prepare()
@@ -518,7 +532,8 @@ def story_feed() -> dict:
             threading.Thread(target=_refresh, daemon=True).start()
         elif _todo():
             threading.Thread(target=_prepare, daemon=True).start()
-    return {"at": f["at"], "stories": _cards(), "working": BUSY["refresh"] or BUSY["prepare"]}
+    out = {"at": f["at"], "stories": _cards(), "working": BUSY["refresh"] or BUSY["prepare"]}
+    return {**out, "message": PAUSE["why"]} if time.time() < PAUSE["until"] else out
 
 
 @app.post("/feed/refresh")
@@ -527,7 +542,7 @@ def refresh_feed() -> dict:
         feeds.refresh()
     except Exception as e:
         log.warning("feed refresh failed: %s", e)
-        return {**story_feed(), "message": "Could not refresh the feed right now."}
+        return {**story_feed(), "message": _pause(e)}
     return story_feed()
 
 
@@ -575,18 +590,22 @@ def served() -> dict:
     """What each feed showed the reader, beside what the outlets published and what the reader opened."""
     split = lambda rows: {side: sum(r.get("lean") == side for r in rows) for side in coverage.LEANS}
     opened = [{"lean": coverage.lean(e["url"])} for e in history.entries()]
-    return {"surfaces": feeds.served_summary(feeds.served()), "published": split(feeds.feed()["items"]), "opened": split(opened)}
+    items = feeds.feed()["items"]
+    return {"surfaces": feeds.served_summary(feeds.served()), "published": split(items), "outlets": len({i["outlet"] for i in items}), "opened": split(opened)}
 
 
 @app.get("/chart")
-def chart() -> dict:
-    """Outlet dots (mean lean of each outlet's recent articles) and the reader's dot (mean of what they analyzed)."""
+def chart(kind: str | None = None) -> dict:
+    """Outlet dots (mean lean of each outlet's recent articles) and the reader's dot (mean of what they analyzed).
+    `kind` "news" or "opinion" counts only that kind of article at each outlet (coverage.kind)."""
     table = {o["name"]: o["lean"] for o in coverage.OUTLETS}
     read = history.entries()
+    dots = feeds.positions(feeds.leans(), kind if kind in feeds.KINDS else None)
     return {
-        "outlets": [{**p, "lean": table.get(p["outlet"])} for p in feeds.positions(list(feeds.leans().values()))],
+        "outlets": [{**p, "lean": table.get(p["outlet"])} for p in dots],
         "reader": feeds.position(read),
-        "articles": read,
+        "articles": [{**e, "tilt": feeds._mean([e.get("economic"), e.get("social")]), "lean": table.get(e["outlet"])} for e in read],
+        "agreement": feeds.agreement(dots, table),
     }
 
 

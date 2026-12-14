@@ -69,8 +69,11 @@ def test_chart_route_gives_outlet_dots_and_the_reader_dot(client, monkeypatch):
     monkeypatch.setattr(feeds, "leans", lambda: {"u1": {"outlet": "CNN", "economic": -1, "social": -1}})
     history.record({"url": "https://www.foxnews.com/a", "title": "T", "economic": 1, "social": None, "label": "right"})
     body = client.get("/chart").json()
-    assert body["outlets"] == [{"outlet": "CNN", "lean": "left", "economic": -1, "social": -1, "tilt": -1, "loaded": None, "opinion": None, "n": 1, "scored": 1}]
-    assert body["reader"] == {"economic": 1, "social": None, "tilt": 1, "loaded": None, "opinion": None, "n": 1, "scored": 1}
+    none = dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion"))
+    assert body["outlets"] == [{"outlet": "CNN", "lean": "left", "economic": -1, "social": -1, "tilt": -1, "loaded": None, "opinion": None, "margin": none, "n": 1, "scored": 1}]
+    assert body["reader"] == {"economic": 1, "social": None, "tilt": 1, "loaded": None, "opinion": None, "margin": none, "n": 1, "scored": 1}
+    assert body["articles"][0]["tilt"] == 1 and body["articles"][0]["lean"] == "right"  # each article the reader opened, for its own dot
+    assert body["agreement"] == {"n": 0, "agree": 0, "opposite": 0} and client.get("/chart?kind=opinion").json()["outlets"] == []
 
 
 def test_app_page_is_served_when_built_and_explains_itself_when_not(client, monkeypatch, tmp_path):
@@ -148,7 +151,7 @@ def test_served_route_keeps_each_headline_once_names_its_outlet_and_obeys_the_sw
     assert post([{"url": "https://www.cnn.com/a", "title": "A"}]) == {"kept": 0}
     body = client.get("/served").json()
     assert body["surfaces"][0]["split"] == {"left": 1, "centre": 0, "right": 1}
-    assert set(body) == {"surfaces", "published", "opened"}
+    assert set(body) == {"surfaces", "published", "outlets", "opened"}
     client.post("/settings", json={"background": False})
     assert post([{"url": "https://www.cnn.com/z", "title": "Z"}]) == {"kept": 0}
     client.delete("/history")
@@ -187,3 +190,10 @@ def test_wording_counts_flagged_and_non_factual_sentences_and_skips_quotes_and_s
     text = "The radical plan passed. It costs two billion. The vote was close. Four members were absent. It starts in May.\n\"This radical plan is a disaster for every family in the country,\" she said."
     assert server.wording(text, flag) == {"loaded": 0.2, "opinion": 0.4}  # of five; the quoted sentence is the speaker's
     assert server.wording("Too short. To say.", flag) == {"loaded": None, "opinion": None}
+
+
+def test_lean_of_an_article_already_scored_is_reused_and_joins_the_history(client, monkeypatch):
+    monkeypatch.setattr(feeds, "leans", lambda: {"https://www.cnn.com/a": {"outlet": "CNN", "title": "T", "economic": -1, "social": -0.5, "label": "left", "loaded": 0.2, "opinion": 0.1}})
+    monkeypatch.setattr(server.lean, "estimate", lambda *a: pytest.fail("estimated twice"))
+    assert client.post("/lean", json={"url": "https://www.cnn.com/a#top"}).json() == {"summary": "", "economic": -1, "social": -0.5, "label": "left", "loaded": 0.2, "opinion": 0.1}
+    assert [(e["url"], e["label"], e["title"]) for e in history.entries()] == [("https://www.cnn.com/a", "left", "T")]

@@ -28,20 +28,18 @@ test("only outlets with both axes and at least three scored articles are plotted
 import { ratingPattern } from "./brief.js";
 
 test("says how the reader's ratings differ from defacto's, by the lean of the article", () => {
-  const arts = [
-    { label: "left", yours: 1, defacto: 3 }, { label: "left", yours: 2, defacto: 3 },
-    { label: "right", yours: 4, defacto: 3 }, { label: "right", yours: 3, defacto: 3 }, { label: "centre", yours: 3, defacto: 3 },
-    { label: "right", yours: null, defacto: null },
-  ];
+  const five = (label, yours) => Array.from({ length: 5 }, () => ({ label, yours, defacto: 3 }));
+  const arts = [...five("left", 1), ...five("right", 4), { label: "left", yours: 2, defacto: 3 }, { label: "centre", yours: 3, defacto: 3 }, { label: "right", yours: null, defacto: null }];
   assert.deepEqual(ratingPattern(arts), [
-    "On articles that lean left (2), you rate them 1.5 points less biased than defacto does.",
-    "On articles that lean right (2), you rate them 0.5 points more biased than defacto does.",
+    "On the 6 articles you rated that lean left, you rate them 1.8 points less biased than defacto does.",
+    "On the 5 articles you rated that lean right, you rate them 1.0 points more biased than defacto does.",
   ]);
 });
 
-test("needs three rated articles, and says nothing for a lean with one article or no gap", () => {
-  assert.deepEqual(ratingPattern([{ label: "left", yours: 1, defacto: 3 }, { label: "left", yours: 1, defacto: 3 }]), []);
-  assert.deepEqual(ratingPattern([{ label: "left", yours: 3, defacto: 3 }, { label: "left", yours: 3, defacto: 3 }, { label: "right", yours: 1, defacto: 5 }]), []);
+test("says nothing for a lean with fewer than five rated articles, or no gap", () => {
+  const four = Array.from({ length: 4 }, () => ({ label: "left", yours: 1, defacto: 3 }));
+  assert.deepEqual(ratingPattern(four), []);
+  assert.deepEqual(ratingPattern(Array.from({ length: 6 }, () => ({ label: "left", yours: 3, defacto: 3 }))), []);
 });
 
 import { paragraphs, segments } from "./brief.js";
@@ -88,15 +86,15 @@ test("nextStory is the first unread story after the open one, wrapping around, n
   assert.equal(nextStory([stories[0]], storyKey(["a"]), new Set()), null);
 });
 
-test("steer says which way a feed tilts against what the outlets published, or nothing under 12 headlines", () => {
+test("steer says which way a feed tilts against what the outlets published, or nothing under 20 headlines", () => {
   const published = { left: 40, centre: 20, right: 40 };
   assert.equal(steer({ surface: "news.google.com", n: 20, split: { left: 15, centre: 2, right: 3 } }, published),
-    "75% of the news this feed showed you came from left-rated outlets. Those outlets published 40% of today's stories.");
+    "75% of the 20 news headlines this feed showed you came from left-rated outlets. Those outlets published 40% of the headlines of the outlets defacto follows.");
   assert.equal(steer({ surface: "x.com", n: 20, split: { left: 8, centre: 4, right: 8 } }, published), "This feed's mix is close to what the outlets published.");
-  assert.equal(steer({ surface: "x.com", n: 5, split: { left: 5, centre: 0, right: 0 } }, published), null);
+  assert.equal(steer({ surface: "x.com", n: 19, split: { left: 19, centre: 0, right: 0 } }, published), null);
 });
 
-import { layers, phraseMarks, sourceMix, tint } from "./brief.js";
+import { blindSpot, layers, phraseMarks, sourceMix, tint } from "./brief.js";
 
 test("sourceMix says which side reported a sentence and names an outlet that reported it alone", () => {
   const articles = [{ outlet: "CNN", lean: "left" }, { outlet: "Fox News", lean: "right" }, { outlet: "Reuters", lean: "centre" }, { outlet: "Blog", lean: null }];
@@ -134,4 +132,11 @@ test("layers flags reworded and added pieces, and a loaded phrase inside an adde
     { text: ".", loaded: false, added: false },
   ]);
   assert.deepEqual(layers("An awful move, critics say.", ["awful"], ["An awful move"]).map((p) => [p.text, p.loaded, p.added]), [["An ", false, true], ["awful", true, true], [" move", false, true], [", critics say.", false, false]]);
+});
+
+test("blindSpot names the side that is missing from a story the other side covers", () => {
+  assert.equal(blindSpot({ left: 6, centre: 1, right: 0 }), "right");
+  assert.equal(blindSpot({ left: 0, centre: 0, right: 2 }), "left");
+  assert.equal(blindSpot({ left: 1, centre: 3, right: 0 }), null);
+  assert.equal(blindSpot({ left: 3, centre: 0, right: 1 }), null);
 });

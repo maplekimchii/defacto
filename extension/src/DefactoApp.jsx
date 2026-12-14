@@ -26,7 +26,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LeanChart, METRICS, PRESETS } from "./LeanChart.jsx";
 import { LeanChart3D } from "./LeanChart3D.jsx";
-import { layers, leanWords, nextStory, paragraphs, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
+import { RATED_MIN, SERVED_MIN, blindSpot, layers, leanWords, nextStory, paragraphs, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
 
 const API = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
 const LEAN_TOKEN = { left: "blue", centre: "gray", right: "red" };
@@ -115,7 +115,7 @@ export function DefactoApp() {
         </LayoutHeader>
       }
       content={
-        <LayoutContent>
+        <LayoutContent isScrollable={false}>{/* the page scrolls, so the article meter can stick to its top */}
           {view === "stories" && <Stories feed={feed} setFeed={setFeed} error={feedError} seen={seen} onOpen={openStory} />}
           {view === "read" && <Read reading={reading} onRead={read} upNext={upNext} onOpen={openStory} onBack={() => setView("stories")} />}
           {view === "chart" && <Chart />}
@@ -142,10 +142,14 @@ const ago = (at) => {
   return min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : `${Math.round(min / 1440)} d ago`;
 };
 
-const Photo = ({ src, ratio }) => (
-  <AspectRatio ratio={ratio} fit="cover">
-    <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" />
-  </AspectRatio>
+// `by`: the outlet whose photo it is, shown as a credit under it.
+const Photo = ({ src, ratio, by }) => (
+  <VStack gap={1}>
+    <AspectRatio ratio={ratio} fit="cover">
+      <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" />
+    </AspectRatio>
+    {by && <Text type="supporting" color="secondary">{`Photo: ${by}`}</Text>}
+  </VStack>
 );
 
 // How many left-, centre- and right-rated outlets: one thin bar.
@@ -169,9 +173,13 @@ function StoryCard({ story, isLead, isSeen, isWorking, onOpen }) {
       <VStack gap={0}>
         {story.image && <Photo src={story.image} ratio={16 / 9} />}
         <VStack gap={3} padding={5}>
+          {story.image && story.image_by && <Text type="supporting" color="secondary">{`Photo: ${story.image_by}`}</Text>}
           <HStack gap={2} vAlign="center" hAlign="between">
             <Text type="label" color="secondary">{`${story.topic} · ${ago(story.at)}`}</Text>
-            {isSeen && <Token size="sm" label="Read" />}
+            <HStack gap={1}>
+              {blindSpot(story.split) && <Token size="sm" color={LEAN_TOKEN[blindSpot(story.split)]} label={`No ${blindSpot(story.split)}-rated outlet covers this`} />}
+              {isSeen && <Token size="sm" label="Read" />}
+            </HStack>
           </HStack>
           <Heading level={3} type={isLead ? "display-3" : undefined}>{story.title}</Heading>
           {story.dek && <Text color="secondary" maxLines={3}>{story.dek}</Text>}
@@ -216,8 +224,10 @@ function Stories({ feed, setFeed, error, seen, onOpen }) {
 
   if (error) return <EmptyState title={error} description="Start it, then reload this page." />;
   if (!feed) return <Loading label="Loading today's stories…" />;
-  const topics = ["All", ...[...new Set(feed.stories.map((s) => s.topic))].sort((a, b) => (a === "Other") - (b === "Other"))];
-  const list = feed.stories.filter((s) => topic === "All" || s.topic === topic);
+  const BLIND = "Blind spots"; // stories one side's outlets cover and the other side's do not
+  const topics = ["All", ...(feed.stories.some((s) => blindSpot(s.split)) ? [BLIND] : []), ...[...new Set(feed.stories.map((s) => s.topic))].sort((a, b) => (a === "Other") - (b === "Other"))];
+  const list = feed.stories.filter((s) => topic === "All" || (topic === BLIND ? blindSpot(s.split) : s.topic === topic));
+  const old = feed.at && Date.now() / 1000 - feed.at > 20 * 3600;
   const done = feed.stories.filter((s) => seen.has(storyKey(s.urls))).length;
   return (
     <Section>
@@ -225,7 +235,8 @@ function Stories({ feed, setFeed, error, seen, onOpen }) {
         <VStack gap={5} maxWidth={680} style={{ flex: "1 1 min(480px, 100%)", minWidth: 0 }}>
           <HStack hAlign="between" vAlign="center" gap={4} wrap="wrap">
             <VStack gap={0}>
-              <Heading level={2}>Today, from every side</Heading>
+              <Heading level={2}>{old ? "The latest, from every side" : "Today, from every side"}</Heading>
+              <Text type="supporting" color="secondary">What outlets on the left, centre and right report, rewritten as one story. Nothing here is fact-checked: you see what the outlets agree on, and who alone said what.</Text>
               <Text type="supporting" color="secondary">
                 {feed.at ? `${feed.stories.length} stories two or more outlets are covering · updated ${ago(feed.at)}${done ? ` · you read ${done}` : ""}` : "No feed pulled yet."}
               </Text>
@@ -241,13 +252,14 @@ function Stories({ feed, setFeed, error, seen, onOpen }) {
               </VStack>
             </HStack>
           )}
-          {feed.message && <Banner status="warning" title={feed.message} />}
+          {feed.message && <Banner status="warning" title={feed.message} description={old ? `These stories were pulled ${ago(feed.at)}.` : undefined} />}
+          {topic === BLIND && <Text type="supporting" color="secondary">Stories that two or more outlets on one side are covering and no outlet on the other side is, among the outlets defacto follows.</Text>}
           {list.slice(0, count).map((s, i) => (
             <StoryCard key={storyKey(s.urls)} story={s} isLead={i === 0} isSeen={seen.has(storyKey(s.urls))} isWorking={feed.working} onOpen={onOpen} />
           ))}
           {count < list.length
             ? <svg ref={more} width="1" height="1" aria-hidden="true" />
-            : <Text type="supporting" color="secondary" justify="center">{`That is every story ${topic === "All" ? "" : `in ${topic} `}right now.`}</Text>}
+            : <Text type="supporting" color="secondary" justify="center">{`That is every story ${topic === "All" || topic === BLIND ? "" : `in ${topic} `}right now.`}</Text>}
         </VStack>
       </HStack>
     </Section>
@@ -313,9 +325,10 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
   const others = brief.others || [];
   const body = brief.sentences.filter((s) => s.body !== false);
   const alone = all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).sort((a, b) => (a.body === false ? 0 : 1) - (b.body === false ? 0 : 1)) : [];
-  const photo = brief.articles.find((a) => a.image)?.image;
+  const pictured = brief.articles.find((a) => a.image);
+  const photo = pictured?.image;
   const hasSlants = !!slants && Object.keys(SLANT_OUTLET).every((k) => slants[k]);
-  const version = slant && hasSlants ? { added: [], left_out: [], ...slants[slant] } : null;
+  const version = slant && hasSlants ? { added: [], left_out: [], isOld: !slants[slant].added, ...slants[slant] } : null; // isOld: saved before versions said what they added and left out
   const openArticle = (a) => onRead(a.title || a.outlet, { article: a.url });
   return (
     <Section>
@@ -341,7 +354,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
           <Slider
             label="Who is telling it"
             description={slant && version
-              ? `The same story, as ${SLANT_OUTLET[slant]} outlet might tell it. Written by Claude to show how a side slants a story: ${count(version.loaded.length, "phrase")} reworded, ${count(version.added.length, "passage")} added, ${count(version.left_out.length, "fact")} left out.`
+              ? `The same story, as ${SLANT_OUTLET[slant]} outlet might tell it. Written by Claude to show how a side slants a story${version.isOld ? "; the shaded words carry it." : `: ${count(version.loaded.length, "phrase")} reworded, ${count(version.added.length, "passage")} added, ${count(version.left_out.length, "fact")} left out.`}`
               : "Neutral, from what the outlets agree on. Slide to see the same story as the left or the right would tell it: what each rewords, adds and leaves out."}
             min={-2} max={2} step={1} value={slant} onChange={setSlant} valueDisplay="none"
             marks={[-2, -1, 0, 1, 2].map((value) => ({ value, label: SLANT_NAME[value] }))}
@@ -349,7 +362,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
             containerStyle={{ paddingInline: 14 }}
             disabledMessage={!slants ? "Writing the left and right versions…" : slants.failed ? "The server did not answer. Restart it, then reload." : "This rewrite is too short to reframe."}
           />
-          {photo && <Photo src={photo} ratio={16 / 9} />}
+          {photo && <Photo src={photo} ratio={16 / 9} by={pictured.outlet} />}
           {all === 1 && <Banner status="warning" title="No other outlet's coverage of this event was found" description="The brief below rests on one article." />}
           <Switch
             label="Show who reported what"
@@ -370,7 +383,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
             : paragraphs(body).map((p, i) => (
               <Text key={i} as="p" type="large">{p.map((s, k) => <Sentence key={k} s={s} articles={brief.articles} isOn={who} />)}</Text>
             ))}
-          {version && (
+          {version && !version.isOld && (
             <Card padding={4} variant="muted">
               <VStack gap={3}>
                 <VStack gap={1}>
@@ -424,6 +437,43 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
   );
 }
 
+// Where one article sits from left to right: a short track with the middle marked and a dot at its lean (-2..2).
+function LeanMeter({ value }) {
+  const at = 6 + ((Math.max(-2, Math.min(2, value)) + 2) / 4) * 108;
+  return (
+    <svg width="120" height="14" role="img" aria-label={`Lean ${value > 0 ? "+" : ""}${value} on a scale from -2, left, to +2, right`} style={{ flex: "none" }}>
+      <line x1="6" y1="7" x2="114" y2="7" stroke="var(--color-border-emphasized)" strokeWidth="2" strokeLinecap="round" />
+      <line x1="60" y1="2" x2="60" y2="12" stroke="var(--color-border-emphasized)" />
+      <circle cx={at} cy="7" r="5" fill={Math.abs(value) < 0.25 ? DOT_COLOR.centre : value < 0 ? DOT_COLOR.left : DOT_COLOR.right} />
+    </svg>
+  );
+}
+
+// The article's readings, pinned to the top of the page while it is read.
+function Meter({ article, lean, rating, isQuick }) {
+  const tilt = lean && [lean.economic, lean.social].filter((v) => v != null);
+  const share = (v) => `${Math.round(v * 100)}%`;
+  const loaded = lean?.loaded ?? (rating?.own ? rating.flagged / rating.own : null);
+  return (
+    <HStack gap={4} vAlign="center" wrap="wrap" padding={[2, 0]} style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--color-background-body)", borderBottom: "1px solid var(--color-border)" }}>
+      {article.outlet && <OutletToken a={article} />}
+      <HStack gap={2} vAlign="center">
+        <Text type="supporting" color="secondary">Lean</Text>
+        {tilt?.length ? <><LeanMeter value={Math.round((tilt.reduce((a, b) => a + b, 0) / tilt.length) * 100) / 100} /><Text type="supporting">{leanWords(lean)}</Text></>
+          : <Text type="supporting" color="secondary">{lean ? (lean.label ? leanWords(lean) : "not available right now") : "estimating…"}</Text>}
+      </HStack>
+      <Tooltip content="The share of the writer's own sentences that defacto's bias model flags as loaded wording. Quotes are left out.">
+        <Text type="supporting"><Text as="span" type="supporting" color="secondary">Loaded wording </Text>{loaded == null ? (isQuick ? "counting…" : "too short to say") : share(loaded)}</Text>
+      </Tooltip>
+      {lean?.opinion != null && (
+        <Tooltip content="The share of the writer's own sentences that defacto's second model does not label plain fact.">
+          <Text type="supporting"><Text as="span" type="supporting" color="secondary">Opinion </Text>{share(lean.opinion)}</Text>
+        </Tooltip>
+      )}
+    </HStack>
+  );
+}
+
 const markNote = (m) => [m.types.map((t) => t.label).join(", ") || "Loaded wording", m.types[0]?.why, m.neutral && `Neutral: “${m.neutral}”`].filter(Boolean).join(". ");
 
 // One outlet's article, read here: its own text in its own paragraphs, loaded wording marked.
@@ -465,13 +515,11 @@ function Article({ reading, onRead }) {
         <Column>
           <VStack gap={2}>
             {reading.back && <HStack><Button size="sm" variant="ghost" label="← Back to the story" onClick={() => onRead(reading.back.title, reading.back.request)} /></HStack>}
-            <HStack gap={2} vAlign="center" wrap="wrap">
-              {article.outlet && <OutletToken a={article} />}
-              <Link href={article.url} isExternalLink color="secondary" type="supporting">Original</Link>
-            </HStack>
+            <HStack><Link href={article.url} isExternalLink color="secondary" type="supporting">Read it at the outlet</Link></HStack>
             <Heading level={2} type="display-3">{article.title}</Heading>
           </VStack>
-          {article.image && <Photo src={article.image} ratio={16 / 9} />}
+          <Meter article={article} lean={lean} rating={data.quick ? null : analysis.rating} isQuick={data.quick} />
+          {article.image && <Photo src={article.image} ratio={16 / 9} by={article.outlet} />}
           <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
             <Slider
               label="How it is worded"
@@ -508,7 +556,7 @@ function Article({ reading, onRead }) {
             <Card padding={4} variant="muted">
               <VStack gap={1}>
                 <Text weight="semibold">{`This article ${lean.label === "centre" ? "shows no clear lean" : leanWords(lean)}`}</Text>
-                <Text type="supporting" color="secondary">{`${lean.summary} Estimated from its text with outlet names hidden. Added to your chart.`}</Text>
+                <Text type="supporting" color="secondary">{`${lean.summary} Estimated from its text with outlet names hidden. Added to your chart.`.trim()}</Text>
               </VStack>
             </Card>
           )}
@@ -529,12 +577,15 @@ function Chart() {
     return PRESETS[0];
   });
   const choose = (next) => { setPlot(next); try { localStorage.setItem("defacto.chart", JSON.stringify(next)); } catch { /* private mode */ } };
-  const load = useCallback(() => api("/chart").then(setData).catch(() => setData({ error: true })), []);
+  const [kind, setKind] = useState("all"); // which of an outlet's articles count: all, news reports, opinion pieces
+  const [mine, setMine] = useState(true); // a small dot for each article the reader opened
+  const [margins, setMargins] = useState(false);
+  const load = useCallback(() => api(kind === "all" ? "/chart" : `/chart?kind=${kind}`).then(setData).catch(() => setData({ error: true })), [kind]);
   useEffect(() => { load(); api("/settings").then(setSettings).catch(() => {}); }, [load]);
 
   if (!data) return <Loading label="Loading the chart…" />;
   if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
-  const { reader, articles } = data;
+  const { reader, articles, agreement } = data;
   const keys = [plot.x, plot.y, plot.z].filter(Boolean);
   const whole = (o) => keys.every((k) => o[k] != null);
   const outlets = plottable(data.outlets, plot.x, plot.y).filter(whole);
@@ -553,7 +604,7 @@ function Chart() {
         <VStack gap={3}>
           <VStack gap={1}>
             <Heading level={2}>Where outlets write from, and where you read</Heading>
-            <Text type="supporting" color="secondary">{about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements.</Text>
+            <Text type="supporting" color="secondary">{about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements: point at a dot to see the range its true place is likely in.</Text>
           </VStack>
           <HStack style={{ overflowX: "auto", scrollbarWidth: "none" }}>
             <VStack style={{ flex: "none" }}>
@@ -567,8 +618,21 @@ function Chart() {
             {axis("y", "Up")}
             {axis("z", "Depth (3D)", "None, flat")}
           </div>
-          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} reader={you} x={plot.x} y={plot.y} z={plot.z} /> : <LeanChart outlets={outlets} reader={you} x={plot.x} y={plot.y} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
+          <HStack gap={5} wrap="wrap" vAlign="end">
+            <SegmentedControl label="Which articles count" size="sm" value={kind} onChange={setKind}>
+              <SegmentedControlItem value="all" label="All" />
+              <SegmentedControlItem value="news" label="News reports" />
+              <SegmentedControlItem value="opinion" label="Opinion pieces" />
+            </SegmentedControl>
+            {!plot.z && <Switch label="Each article I read" size="sm" value={mine} onChange={setMine} />}
+            {!plot.z && <Switch label="How sure, for every outlet" size="sm" value={margins} onChange={setMargins} />}
+          </HStack>
+          {kind !== "all" && <Text type="supporting" color="secondary">An opinion piece is one its outlet files under opinion, or one where at least half of the writer's own sentences are not plain fact. Everything else counts as a news report.</Text>}
+          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} reader={you} x={plot.x} y={plot.y} z={plot.z} /> : <LeanChart outlets={outlets} reader={you} x={plot.x} y={plot.y} articles={mine ? articles : []} isMarginShown={margins} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
           {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
+          {agreement?.n >= 5 && (
+            <Text>{`A check on the lean: read from the text alone, with outlet names hidden, ${agreement.agree} of ${agreement.n} outlets land on the side AllSides rates them (left, centre or right). ${agreement.opposite} land${agreement.opposite === 1 ? "s" : ""} on the opposite side.`}</Text>
+          )}
           {reader
             ? <Text>{`Your dot is the average of ${reader.scored} article${reader.scored === 1 ? "" : "s"} you read that showed a lean (${reader.n} read in all).`}</Text>
             : <Text color="secondary">You have no dot yet: read news articles with the extension installed, or paste a link above.</Text>}
@@ -586,7 +650,7 @@ function Chart() {
             value={!!settings?.background}
             onChange={(on) => api("/settings", { background: on }).then(setSettings)}
           />
-          {ratingPattern(articles).map((line) => <Banner key={line} status="info" title={line} description="From the 1 to 5 ratings you gave before seeing defacto's marks." />)}
+          {ratingPattern(articles).map((line) => <Banner key={line} status="info" title={line} description={`From the 1 to 5 ratings you gave before seeing defacto's marks. Shown from ${RATED_MIN} rated articles on a side; with this few, a rough reading.`} />)}
           <List hasDividers>
             {[...articles].reverse().map((a) => (
               <ListItem
@@ -642,13 +706,13 @@ function Feeds() {
             <Banner status="info" title="No feed seen yet" description="Open news.google.com, x.com or reddit.com with the extension installed and scroll as you normally do. Then come back here." />
           )}
           {data.surfaces.map((f) => (
-            <MixRow key={f.surface} title={`${SURFACE_NAME[f.surface] || f.surface} showed you`} split={f.split} note={steer(f, data.published) || "Too few headlines to say anything yet (12 needed)."}>
+            <MixRow key={f.surface} title={`${SURFACE_NAME[f.surface] || f.surface} showed you`} split={f.split} note={steer(f, data.published) || `Too few headlines to say anything yet: ${f.n} seen, ${SERVED_MIN} needed.`}>
               <HStack gap={1} wrap="wrap">
                 {f.outlets.map(([name, n]) => <Token key={name} size="sm" label={`${name} ${n}`} />)}
               </HStack>
             </MixRow>
           ))}
-          <MixRow title="What the outlets published" split={data.published} note="Every headline in the last three days from the outlets defacto follows by RSS. The same for every reader." />
+          <MixRow title={`What ${data.outlets || "the"} outlets published`} split={data.published} note="Every headline in the last three days from the outlets defacto follows by RSS: a list defacto chose, not all of the news. A different list would give a different mix. The same for every reader." />
           <MixRow title="What you opened" split={data.opened} note="Articles in your reading history, by the rating of their outlet." />
           <Text type="supporting" color="secondary">
             Left, centre and right here are the outlets' published AllSides ratings, not a reading of each headline. Only the outlet and headline of links to known news outlets are kept, in a file on this computer. Switch it off under Chart.

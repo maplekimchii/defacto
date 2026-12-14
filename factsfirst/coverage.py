@@ -67,6 +67,35 @@ def parse_rss(xml: str) -> list[dict]:
     return out
 
 
+PROMO = re.compile(r"click here|sign up|subscribe|newsletter|see more of our coverage|download the .{0,30}app|follow us on|^read more:|^related:|^watch:|^listen:|all rights reserved", re.I)
+
+
+def clean(text: str) -> str:
+    """The article without the outlet's own promotion: lines in capitals (links to other stories) and short
+    lines that ask the reader to sign up, subscribe or get the app. They are not the writer's reporting, so they
+    are neither shown nor scored."""
+    keep = []
+    for line in text.split("\n"):
+        t = line.strip()
+        letters = [c for c in t if c.isalpha()]
+        shouting = len(t.split()) >= 3 and sum(c.isupper() for c in letters) > 0.8 * len(letters)
+        if not (t and (shouting or (len(t) < 200 and PROMO.search(t)))):
+            keep.append(line)
+    return "\n".join(keep).strip()
+
+
+OPINION_PATH = re.compile(r"/(opinions?|commentary|editorials?|columns?|columnists?|op-?eds?|voices|ideas|perspectives?)(/|$)", re.I)
+OPINION_TITLE = re.compile(r"^\s*(opinion|editorial|commentary|column)\s*[:|]", re.I)
+MOSTLY_OPINION = 0.5
+
+
+def kind(url: str, title: str = "", opinion: float | None = None) -> str:
+    """"opinion" for a piece its outlet files under opinion (by its address or title), or one where the local
+    model finds at least half of the writer's sentences are not plain fact; else "news"."""
+    filed = OPINION_PATH.search(urllib.parse.urlparse(url).path) or OPINION_TITLE.search(title or "")
+    return "opinion" if filed or (opinion or 0) >= MOSTLY_OPINION else "news"
+
+
 def fetch_article(url: str) -> dict | None:
     """{title, text, url, image}, or None when the page cannot be read as an article."""
     import trafilatura
@@ -75,7 +104,7 @@ def fetch_article(url: str) -> dict | None:
         doc = json.loads(trafilatura.extract(http_get(url), output_format="json", with_metadata=True, include_comments=False) or "{}")
     except Exception:
         return None
-    text = (doc.get("text") or "").strip()
+    text = clean(doc.get("text") or "")
     if len(text) < MIN_CHARS:
         return None
     return {"title": doc.get("title") or "", "text": text, "url": url, "image": doc.get("image") or None}

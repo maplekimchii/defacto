@@ -43,7 +43,9 @@ export function ticks(key, [, high]) {
   return Array.from({ length: Math.floor(high / step) }, (_, i) => (i + 1) * step);
 }
 
-export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "social" }) {
+// `articles`: single articles the reader opened, drawn as small dots. `isMarginShown`: a faint ellipse behind each
+// outlet, as wide and tall as the 95% range of its two means; the dot under the pointer always has its own.
+export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "social", articles = [], isMarginShown = false }) {
   const [hot, setHot] = useState(null); // name of the dot under the pointer
   // Drawn at the size it is shown, so text stays 12px on a phone; a narrow chart is taller than wide.
   const box = useRef(null);
@@ -58,11 +60,13 @@ export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "so
   const dots = reader ? [...outlets, reader] : outlets;
   const mx = METRICS[xKey];
   const my = METRICS[yKey];
-  const axes = { x: xKey, y: yKey, left: `← ${mx.low}`, right: `${mx.high} →`, top: `↑ ${my.high}`, bottom: `↓ ${my.low}`, tip: (d) => `${mx.short} ${show(xKey, d[xKey])} · ${my.short} ${show(yKey, d[yKey])}` };
-  const range = ranges([xKey, yKey], dots);
+  const axes = { x: xKey, y: yKey, left: `← ${mx.low}`, right: `${mx.high} →`, top: `↑ ${my.high}`, bottom: `↓ ${my.low}`, tip: (d) => `${mx.short} ${show(xKey, d[xKey])}${off(xKey, d)} · ${my.short} ${show(yKey, d[yKey])}${off(yKey, d)}` };
+  const small = articles.filter((a) => a[xKey] != null && a[yKey] != null);
+  const range = ranges([xKey, yKey], [...dots, ...small]);
   const along = ([low, high], v, size) => (((v ?? 0) - low) / (high - low)) * size;
   const x = (v) => PAD + along(range[xKey], v, W - 2 * PAD);
   const y = (v) => H - PAD - along(range[yKey], v, H - 2 * PAD);
+  const off = (key, d) => (d.margin?.[key] ? ` ±${show(key, d.margin[key]).replace("+", "")}` : "");
   const all = [...outlets.map((o) => ({ ...o, name: o.outlet })), ...(reader ? [{ ...reader, name: "You", you: true }] : [])];
   // Outlets that share a rounded score would sit on one spot: nudge them apart, then label what fits.
   // Labels go to the outermost dots first, where there is room; the rest are named on hover.
@@ -103,6 +107,17 @@ export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "so
       <text x={W - PAD} y={PAD - 8} textAnchor="end" style={quiet}>{axes.top}</text>
       <text x={PAD + 10} y={H - PAD - 12} style={quiet}>{axes.bottom}</text>
 
+      <clipPath id="plot"><rect x={PAD} y={PAD} width={W - 2 * PAD} height={H - 2 * PAD} /></clipPath>
+      {all.map((d, i) => (isMarginShown || hot === d.name) && d.margin?.[xKey] != null && d.margin?.[yKey] != null && (
+        <ellipse key={d.name} cx={at[i].x} cy={at[i].y} rx={along([0, range[xKey][1] - range[xKey][0]], d.margin[xKey], W - 2 * PAD)} ry={along([0, range[yKey][1] - range[yKey][0]], d.margin[yKey], H - 2 * PAD)}
+          fill={d.you ? "var(--color-accent)" : LEAN_COLOR[d.lean] || LEAN_COLOR.centre} opacity={hot === d.name ? 0.3 : hot ? 0.02 : 0.07} pointerEvents="none" clipPath="url(#plot)" />
+      ))}
+      {small.map((a) => (
+        <g key={a.url} opacity={hot && hot !== a.url ? 0.3 : 0.85} onMouseEnter={() => setHot(a.url)}>
+          <circle cx={x(a[xKey])} cy={y(a[yKey])} r="9" fill="transparent" />
+          <circle cx={x(a[xKey])} cy={y(a[yKey])} r="3.5" fill="none" stroke="var(--color-accent)" strokeWidth="1.5" />
+        </g>
+      ))}
       {all.map((d, i) => {
         const dim = hot && hot !== d.name;
         return (
@@ -116,12 +131,12 @@ export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "so
         );
       })}
 
-      {all.map((d, i) => {
-        if (hot !== d.name) return null;
-        const lines = [d.name, axes.tip(d), `${d.scored} of ${d.n} articles showed a lean`];
+      {[...all.map((d, i) => ({ key: d.name, at: at[i], lines: [d.name, axes.tip(d), `${d.scored} of ${d.n} articles showed a lean`] })),
+        ...small.map((a) => ({ key: a.url, at: { x: x(a[xKey]), y: y(a[yKey]) }, lines: [(a.title || a.outlet).slice(0, 56), axes.tip(a), `${a.outlet}, an article you read`] }))].map(({ key, at: here, lines }) => {
+        if (hot !== key) return null;
         const w = Math.max(...lines.map((l) => l.length)) * 6.6 + 20;
-        const left = Math.min(Math.max(at[i].x - w / 2, 4), W - w - 4);
-        const top = at[i].y - R - 70 < 4 ? at[i].y + R + 10 : at[i].y - R - 70;
+        const left = Math.min(Math.max(here.x - w / 2, 4), W - w - 4);
+        const top = here.y - R - 70 < 4 ? here.y + R + 10 : here.y - R - 70;
         return (
           <g key="tip" pointerEvents="none">
             <rect x={left} y={top} width={w} height="60" rx="6" fill="var(--color-background-body)" stroke="var(--color-border-emphasized)" />

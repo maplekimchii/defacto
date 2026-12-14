@@ -54,12 +54,12 @@ def test_positions_average_each_outlet_over_the_axes_that_had_signal():
         {"outlet": "CNN", "economic": None, "social": None},
         {"outlet": "BBC", "economic": None, "social": None},
     ]
-    assert feeds.positions(leans) == [{"outlet": "CNN", "economic": -1.0, "social": -1.5, "tilt": -1.25, "loaded": None, "opinion": None, "n": 3, "scored": 2}]
+    assert feeds.positions(leans) == [{"outlet": "CNN", "economic": -1.0, "social": -1.5, "tilt": -1.25, "loaded": None, "opinion": None, "margin": dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion")), "n": 3, "scored": 2}]
 
 
 def test_position_of_one_reader_is_none_without_signal():
     assert feeds.position([]) is None
-    assert feeds.position([{"economic": 1, "social": None}, {"economic": 0, "social": None}]) == {"economic": 0.5, "social": None, "tilt": 0.5, "loaded": None, "opinion": None, "n": 2, "scored": 2}
+    assert feeds.position([{"economic": 1, "social": None}, {"economic": 0, "social": None}]) == {"economic": 0.5, "social": None, "tilt": 0.5, "loaded": None, "opinion": None, "margin": dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion")), "n": 2, "scored": 2}
     # Loaded wording is averaged over every article that has it, lean or no lean.
     assert feeds.position([{"economic": 1, "social": None, "loaded": 0.1}, {"economic": None, "social": None, "loaded": 0.3}])["loaded"] == 0.2
 
@@ -97,7 +97,7 @@ def test_card_gives_a_story_its_urls_split_and_the_teaser_from_its_saved_rewrite
         {"outlet": "Fox News", "lean": "right", "url": "u2", "at": 7, "image": None, "title": "t"},
     ]
     plain = feeds.card({"title": "Raw title", "topic": "World"}, members, {})
-    assert plain == {"title": "Raw title", "topic": "World", "articles": members, "urls": ["u1", "u2"], "image": "i.jpg", "at": 9,
+    assert plain == {"title": "Raw title", "topic": "World", "articles": members, "urls": ["u1", "u2"], "image": "i.jpg", "image_by": "CNN", "at": 9,
                      "split": {"left": 1, "centre": 0, "right": 1}, "ready": False}
     saved = {"u1\nu2": {"headline": "Neutral headline", "articles": [{"outlet": "CNN"}, {"outlet": "Fox News"}], "sentences": [
         {"text": "First fact.", "sources": [0, 1], "body": True}, {"text": "Fox News reported a detail here.", "sources": [1], "body": True}]}}
@@ -133,3 +133,23 @@ def test_demo_seed_adds_only_marked_entries_and_undo_removes_exactly_those(monke
     assert len(history.entries()) == 18
     demo.undo()
     assert [e["title"] for e in history.entries()] == ["Real"] and feeds.served() == []
+
+
+def test_position_says_how_far_each_mean_could_be_off():
+    p = feeds.position([{"economic": v, "social": v, "loaded": 0.2} for v in (-1, 0, 1)])
+    assert p["tilt"] == 0 and p["margin"]["tilt"] == 1.13 and p["margin"]["loaded"] == 0  # 1.96 * 1 / sqrt(3)
+
+
+def test_positions_can_count_only_news_or_only_opinion_pieces():
+    leans = {"https://a.com/news/x": {"outlet": "A", "title": "T", "economic": 1, "social": 1, "opinion": 0.1},
+             "https://a.com/opinion/y": {"outlet": "A", "title": "T", "economic": -1, "social": -1, "opinion": 0.1},
+             "https://a.com/news/z": {"outlet": "A", "title": "T", "economic": -2, "social": -2, "opinion": 0.7}}  # reads as opinion
+    assert feeds.positions(leans)[0]["tilt"] == -0.67
+    assert feeds.positions(leans, "news")[0]["tilt"] == 1 and feeds.positions(leans, "opinion")[0]["tilt"] == -1.5
+
+
+def test_agreement_counts_outlets_whose_text_lean_lands_on_their_rated_side():
+    dots = [{"outlet": "L", "tilt": -1, "scored": 5}, {"outlet": "C", "tilt": 0.1, "scored": 5}, {"outlet": "R", "tilt": -0.6, "scored": 5},
+            {"outlet": "R2", "tilt": 0.1, "scored": 5}, {"outlet": "few", "tilt": 2, "scored": 2}, {"outlet": "unrated", "tilt": 1, "scored": 9}]
+    ratings = {"L": "left", "C": "centre", "R": "right", "R2": "right", "few": "left"}
+    assert feeds.agreement(dots, ratings) == {"n": 4, "agree": 2, "opposite": 1}

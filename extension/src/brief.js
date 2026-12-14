@@ -56,15 +56,15 @@ export function placeLabels(dots, lineHeight = 13, charWidth = 5.8, radius = 0, 
 export const plottable = (outlets, x = "economic", y = "social") => outlets.filter((o) => o[x] != null && o[y] != null && o.scored >= 3);
 
 // The reader's own bias ratings against defacto's, split by the lean of the article's text.
-// Empty until three articles are rated; a lean needs two rated articles and a gap of 0.3 or more.
+// A lean needs five rated articles (fewer says more about those articles than about the reader) and a gap of 0.3 or more.
+export const RATED_MIN = 5;
 export function ratingPattern(articles) {
   const rated = articles.filter((a) => a.yours != null && a.defacto != null);
-  if (rated.length < 3) return [];
   return ["left", "right"].flatMap((lean) => {
     const group = rated.filter((a) => a.label === lean);
     const gap = group.reduce((sum, a) => sum + a.yours - a.defacto, 0) / (group.length || 1);
-    if (group.length < 2 || Math.abs(gap) < 0.3) return [];
-    return [`On articles that lean ${lean} (${group.length}), you rate them ${Math.abs(gap).toFixed(1)} points ${gap < 0 ? "less" : "more"} biased than defacto does.`];
+    if (group.length < RATED_MIN || Math.abs(gap) < 0.3) return [];
+    return [`On the ${group.length} articles you rated that lean ${lean}, you rate them ${Math.abs(gap).toFixed(1)} points ${gap < 0 ? "less" : "more"} biased than defacto does.`];
   });
 }
 
@@ -106,13 +106,14 @@ export const nextStory = (stories, openKey, seen) => {
 };
 
 // One plain sentence on how a feed's outlet mix differs from what the outlets published.
-// Silent under 12 headlines; "tilts" means 15 points or more above the published share.
+// Silent under 20 headlines; "tilts" means 15 points or more above the published share.
+export const SERVED_MIN = 20;
 export const steer = (surface, published) => {
-  if (surface.n < 12) return null;
+  if (surface.n < SERVED_MIN) return null;
   const mine = shares(surface.split), base = shares(published);
   const side = ["left", "right"].sort((a, b) => (mine[b] - base[b]) - (mine[a] - base[a]))[0];
   if (mine[side] - base[side] < 15) return "This feed's mix is close to what the outlets published.";
-  return `${mine[side]}% of the news this feed showed you came from ${side}-rated outlets. Those outlets published ${base[side]}% of today's stories.`;
+  return `${mine[side]}% of the ${surface.n} news headlines this feed showed you came from ${side}-rated outlets. Those outlets published ${base[side]}% of the headlines of the outlets defacto follows.`;
 };
 
 // Who reported a sentence, as one number: -1 when only left-rated outlets did, +1 when only right-rated,
@@ -143,3 +144,6 @@ export const layers = (text, loaded, added) => {
   const cuts = [...new Set([0, text.length, ...[...L, ...A].flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
   return cuts.slice(0, -1).map((start, i) => ({ text: text.slice(start, cuts[i + 1]), loaded: inside(L, start), added: inside(A, start) }));
 };
+
+// The side that is not covering a story two or more outlets of the other side cover: "left", "right" or null.
+export const blindSpot = (split) => (split.left >= 2 && !split.right ? "right" : split.right >= 2 && !split.left ? "left" : null);

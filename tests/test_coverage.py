@@ -187,3 +187,15 @@ def test_slant_numbers_the_body_and_reports_what_it_reworded_added_and_left_out(
     assert "strongly left-leaning" in asked[0][0] and asked[0][1] == "Headline: H\n\n[1] A.\n\n[2] B."  # the aside is not part of the article
     assert coverage.slant(b, "1", call=lambda *a: None) is None
     assert coverage.slanted({"slants": {"1": out}}) and not coverage.slanted({"slants": {"1": {"headline": "old shape"}}}) and not coverage.slanted({})
+
+
+def test_clean_drops_promotion_lines_and_keeps_the_reporting():
+    text = "The Senate voted 85-14.\nCLICK HERE TO DOWNLOAD THE FOX NEWS APP\nSENATE DEMOCRATS BLOCK GOP BILL\nSign up to get the Politics newsletter\n\"We will pass it,\" Thune said. NATO and the FBI agreed.\nUS\n"
+    assert coverage.clean(text) == "The Senate voted 85-14.\n\"We will pass it,\" Thune said. NATO and the FBI agreed.\nUS"
+    long = "Readers who subscribe to the plan, the senator said, " + "would pay more. " * 15
+    assert coverage.clean(long) == long.strip()  # a long sentence that happens to say "subscribe" is reporting
+
+
+def test_kind_is_opinion_by_address_title_or_the_share_of_opinion_sentences():
+    assert coverage.kind("https://x.com/opinion/a") == "opinion" and coverage.kind("https://x.com/news/a", "Opinion: why") == "opinion"
+    assert coverage.kind("https://x.com/article/a", "T", 0.6) == "opinion" and coverage.kind("https://x.com/article/opinionated-senator", "T", 0.2) == "news"

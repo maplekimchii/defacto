@@ -14,6 +14,7 @@ import argparse
 import html
 import json
 import re
+import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -142,23 +143,49 @@ def _mean(values: list) -> float | None:
     return round(sum(got) / len(got), 2) if got else None
 
 
+def _margin(values: list) -> float | None:
+    """Half-width of the 95% range of a mean (1.96 standard errors); None under three values."""
+    got = [v for v in values if v is not None]
+    if len(got) < 3:
+        return None
+    return round(1.96 * statistics.stdev(got) / len(got) ** 0.5, 2)
+
+
 def position(leans: list[dict]) -> dict | None:
     """Mean lean of a set of articles on each axis, over the articles that had signal there; `tilt` is the
-    two axes as one left-right number, `loaded` and `opinion` the mean shares of sentences the local model flags (server.wording)."""
+    two axes as one left-right number, `loaded` and `opinion` the mean shares of sentences the local model flags
+    (server.wording). `margin` says how far each mean could be off: the half-width of its 95% range."""
     scored = [e for e in leans if e.get("economic") is not None or e.get("social") is not None]
     if not scored:
         return None
-    both = [_mean([e.get("economic"), e.get("social")]) for e in scored]  # one left-right number per article
-    return {"economic": _mean([e.get("economic") for e in scored]), "social": _mean([e.get("social") for e in scored]),
-            "tilt": _mean(both), "loaded": _mean([e.get("loaded") for e in leans]), "opinion": _mean([e.get("opinion") for e in leans]), "n": len(leans), "scored": len(scored)}
+    series = {"economic": [e.get("economic") for e in scored], "social": [e.get("social") for e in scored],
+              "tilt": [_mean([e.get("economic"), e.get("social")]) for e in scored],  # one left-right number per article
+              "loaded": [e.get("loaded") for e in leans], "opinion": [e.get("opinion") for e in leans]}
+    return {**{k: _mean(v) for k, v in series.items()}, "margin": {k: _margin(v) for k, v in series.items()}, "n": len(leans), "scored": len(scored)}
 
 
-def positions(leans: list[dict]) -> list[dict]:
-    """One dot per outlet; outlets with no scored article are left out."""
+KINDS = ("news", "opinion")
+
+
+def positions(leans: dict[str, dict] | list[dict], kind: str | None = None) -> list[dict]:
+    """One dot per outlet; outlets with no scored article are left out. `leans` is the saved scores by article
+    address; with `kind` ("news" or "opinion", see coverage.kind) only that kind of article counts."""
+    entries = [{"url": url, **e} for url, e in leans.items()] if isinstance(leans, dict) else leans
     by: dict[str, list[dict]] = {}
-    for e in leans:
-        by.setdefault(e["outlet"], []).append(e)
+    for e in entries:
+        if kind is None or coverage.kind(e.get("url", ""), e.get("title", ""), e.get("opinion")) == kind:
+            by.setdefault(e["outlet"], []).append(e)
     return [{"outlet": name, **p} for name, es in by.items() if (p := position(es))]
+
+
+def agreement(dots: list[dict], ratings: dict[str, str], near: float = 0.25) -> dict:
+    """How often the lean read from the text (outlet names hidden) lands on the side of the outlet's published
+    rating: left of -`near` for a left rating, right of +`near` for a right one, between them for centre.
+    Only outlets with three or more scored articles count."""
+    side = lambda t: "left" if t < -near else "right" if t > near else "centre"  # noqa: E731
+    rated = [(side(d["tilt"]), ratings[d["outlet"]]) for d in dots if d.get("tilt") is not None and d["scored"] >= 3 and ratings.get(d["outlet"])]
+    return {"n": len(rated), "agree": sum(got == want for got, want in rated),
+            "opposite": sum({got, want} == {"left", "right"} for got, want in rated)}
 
 
 # ---- local store ----
@@ -229,7 +256,8 @@ def card(story: dict, members: list[dict], briefs: dict) -> dict:
     firsts = _firsts(members)
     out = {
         "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": [m["url"] for m in firsts],
-        "image": next((m["image"] for m in members if m.get("image")), None), "at": max(m["at"] or 0 for m in members),
+        "image": next((m["image"] for m in members if m.get("image")), None), "image_by": next((m["outlet"] for m in members if m.get("image")), None),
+        "at": max(m["at"] or 0 for m in members),
         "split": {side: len({m["outlet"] for m in members if m["lean"] == side}) for side in coverage.LEANS}, "ready": False,
     }
     b = briefs.get(brief_key(out["urls"]))
@@ -317,5 +345,5 @@ if __name__ == "__main__":
     f = refresh()
     print(len(f["items"]), "items,", len(f["stories"]), "stories")
     scored = score_outlets(args.per_outlet, f["items"], lambda text: wording(text, engine.classify))
-    for p in sorted(positions(list(scored.values())), key=lambda p: p["tilt"] or 0):
+    for p in sorted(positions(scored), key=lambda p: p["tilt"] or 0):
         print(f"{p['outlet']:30} econ {p['economic']}  social {p['social']}  loaded {p['loaded']}  opinion {p['opinion']}  ({p['scored']}/{p['n']} scored)")
