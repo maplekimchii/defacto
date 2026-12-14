@@ -12,19 +12,22 @@ const num = (v) => (v == null ? "no signal" : `${v > 0 ? "+" : ""}${v}`);
 
 const pct = (v) => (v == null ? "no signal" : `${Math.round(v * 100)}%`);
 
-// What an axis can show. Lean readings run -2..2 around 0; a `share` runs up from 0.
+// What an axis can show. Lean readings run -2..2 around 0 and share one scale; a `share` runs up from 0;
+// an `own` reading is centred on 0 with a scale of its own.
 export const METRICS = {
   tilt: { label: "Left-right lean", short: "lean", low: "leans left", high: "leans right", about: "how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden" },
   economic: { label: "Economic lean", short: "economic", low: "economic left", high: "economic right", about: "lean on economic questions, estimated by Claude from the text with outlet names hidden" },
   social: { label: "Social lean", short: "social", low: "socially progressive", high: "socially conservative", about: "lean on social questions, estimated by Claude from the text with outlet names hidden" },
   loaded: { label: "Loaded wording", short: "loaded", share: true, low: "plainer wording", high: "more loaded wording", about: "the share of an outlet's own sentences (quotes left out) that defacto's bias model flags as loaded wording" },
   opinion: { label: "Opinion", short: "opinion", share: true, low: "more plain fact", high: "more opinion", about: "the share of an outlet's own sentences (quotes left out) that defacto's second model does not label factual" },
+  choice: { label: "Story choice", short: "story choice", own: true, low: "covers what the left covers", high: "covers what the right covers", about: "which side's outlets cover the same stories as this outlet (right-rated minus left-rated, among the others on each story, against the average outlet). It reads no text, only who published on what" },
 };
 // Ready-made charts: `x` runs across, `y` up, and `z`, when there is one, into the page (3D).
 export const PRESETS = [
   { name: "Lean and loaded wording", x: "tilt", y: "loaded", z: null },
   { name: "Lean and opinion", x: "tilt", y: "opinion", z: null },
   { name: "Economic and social lean", x: "economic", y: "social", z: null },
+  { name: "Lean and story choice", x: "tilt", y: "choice", z: null },
   { name: "3D", x: "economic", y: "loaded", z: "social" },
 ];
 export const show = (key, v) => (METRICS[key].share ? pct(v) : num(v));
@@ -34,17 +37,23 @@ export const reach = (values) => Math.min(2, Math.max(0.5, ...values.map((v) => 
 
 // The drawn range of each plotted reading: lean axes share one half-width, a share runs from 0 to just past its largest value.
 export function ranges(keys, dots) {
-  const r = reach(dots.flatMap((d) => keys.filter((k) => !METRICS[k].share).map((k) => d[k])));
-  return Object.fromEntries(keys.map((k) => [k, METRICS[k].share ? [0, Math.max(0.1, ...dots.map((d) => d[k] ?? 0)) * 1.15] : [-r, r]]));
+  const lean = (k) => !METRICS[k].share && !METRICS[k].own;
+  const r = reach(dots.flatMap((d) => keys.filter(lean).map((k) => d[k])));
+  const one = (k) => {
+    const most = Math.max(0, ...dots.map((d) => Math.abs(d[k] ?? 0)));
+    return METRICS[k].share ? [0, Math.max(0.1, most) * 1.15] : METRICS[k].own ? [-Math.max(0.1, most * 1.2), Math.max(0.1, most * 1.2)] : [-r, r];
+  };
+  return Object.fromEntries(keys.map((k) => [k, one(k)]));
 }
 export function ticks(key, [, high]) {
-  if (!METRICS[key].share) return [-2, -1, 1, 2].filter((t) => Math.abs(t) < high);
-  const step = high > 0.4 ? 0.1 : high > 0.16 ? 0.05 : 0.02;
-  return Array.from({ length: Math.floor(high / step) }, (_, i) => (i + 1) * step);
+  if (METRICS[key].share || METRICS[key].own) {
+    const step = high > 0.4 ? (METRICS[key].own ? 0.2 : 0.1) : high > 0.16 ? 0.05 : 0.02;
+    const up = Array.from({ length: Math.floor(high / step - 1e-9) }, (_, i) => Math.round((i + 1) * step * 100) / 100);
+    return METRICS[key].own ? [...up.map((t) => -t), ...up] : up;
+  }
+  return [-2, -1, 1, 2].filter((t) => Math.abs(t) < high);
 }
 
-// `articles`: single articles the reader opened, drawn as small dots. `isMarginShown`: a faint ellipse behind each
-// outlet, as wide and tall as the 95% range of its two means; the dot under the pointer always has its own.
 export function LeanChart({ outlets, reader, x: xKey = "economic", y: yKey = "social", articles = [], isMarginShown = false }) {
   const [hot, setHot] = useState(null); // name of the dot under the pointer
   // Drawn at the size it is shown, so text stays 12px on a phone; a narrow chart is taller than wide.

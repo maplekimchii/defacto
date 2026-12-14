@@ -252,7 +252,7 @@ def brief_key(urls: list[str]) -> str:
 def card(story: dict, members: list[dict], briefs: dict) -> dict:
     """A story as the feed shows it: one link per outlet (what its rewrite is built from), how many
     left, centre and right outlets cover it, and, once its rewrite is saved, the neutral headline,
-    the opening sentence and the first claim only one outlet (failing that, only one side's outlets) reported."""
+    the opening sentence and the claim only one outlet reported that matters most (failing that, the first only one side's outlets reported)."""
     firsts = _firsts(members)
     out = {
         "title": story["title"], "topic": story.get("topic", "Other"), "articles": members, "urls": [m["url"] for m in firsts],
@@ -263,7 +263,9 @@ def card(story: dict, members: list[dict], briefs: dict) -> dict:
     b = briefs.get(brief_key(out["urls"]))
     if b and b.get("sentences"):
         body = [s for s in b["sentences"] if s.get("body", True)]
-        alone = next((s for s in b["sentences"] if len(s["sources"]) == 1 and len(b["articles"]) > 1), None)
+        # The single-outlet fact Claude picked as the one most worth knowing (coverage.standout), else the first.
+        ids = coverage.alone(b)
+        alone = b["sentences"][b["standout"] if b.get("standout") in ids else ids[0]] if ids else None
         # No outlet stands alone: then a fact only one side's outlets reported, when the other side covers the story too.
         sides = {a.get("lean") for a in b["articles"]}
         one_side = None if alone else next(((s, side) for s in b["sentences"] for side in ("left", "right")
@@ -302,7 +304,40 @@ def refresh() -> dict:
     items = pull()
     out = {"at": int(time.time()), "items": items, "stories": cluster(items) if items else []}
     _save("feed.json", out)
+    _save("company.json", {**_load("company.json", {}), **company(out)})  # kept across pulls: one feed has few stories per outlet
     return out
+
+
+COMPANY_MIN = 4  # stories an outlet needs before its story choice is shown
+
+
+def company(f: dict) -> dict[str, dict]:
+    """For each article in a story of the feed: which side's outlets cover that story with it. `score` is
+    (right-rated - left-rated) / (right-rated + left-rated) among the other outlets on the story, from -1 (only
+    the left covers it) to +1; articles on stories with fewer than two such outlets are left out.
+    It reads no text: only who published on what."""
+    out = {}
+    for s in f["stories"]:
+        by = {m["outlet"]: m for m in (f["items"][n] for n in s["items"])}
+        for name, m in by.items():
+            sides = [o["lean"] for other, o in by.items() if other != name]
+            left, right = sides.count("left"), sides.count("right")
+            if left + right >= 2:
+                out[m["url"]] = {"outlet": name, "score": round((right - left) / (right + left), 2)}
+    return out
+
+
+def story_choice(rows: dict[str, dict] | None = None) -> dict[str, float]:
+    """Each outlet's mean company score against the mean of all articles: below 0, it covers what the left
+    covers more than the average outlet does; above 0, what the right covers. Outlets under COMPANY_MIN stories are left out."""
+    rows = _load("company.json", {}) if rows is None else rows
+    if not rows:
+        return {}
+    base = sum(r["score"] for r in rows.values()) / len(rows)
+    by: dict[str, list[float]] = {}
+    for r in rows.values():
+        by.setdefault(r["outlet"], []).append(r["score"])
+    return {name: round(sum(v) / len(v) - base, 2) for name, v in by.items() if len(v) >= COMPANY_MIN}
 
 
 def score_outlets(per_outlet: int, items: list[dict], wording=None) -> dict[str, dict]:

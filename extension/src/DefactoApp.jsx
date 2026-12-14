@@ -116,7 +116,7 @@ export function DefactoApp() {
       }
       content={
         <LayoutContent isScrollable={false}>{/* the page scrolls, so the article meter can stick to its top */}
-          {view === "stories" && <Stories feed={feed} setFeed={setFeed} error={feedError} seen={seen} onOpen={openStory} />}
+          {view === "stories" && <Stories feed={feed} setFeed={setFeed} error={feedError} seen={seen} onOpen={openStory} onRead={read} />}
           {view === "read" && <Read reading={reading} onRead={read} upNext={upNext} onOpen={openStory} onBack={() => setView("stories")} />}
           {view === "chart" && <Chart />}
           {view === "feeds" && <Feeds />}
@@ -203,7 +203,88 @@ function StoryCard({ story, isLead, isSeen, isWorking, onOpen }) {
   );
 }
 
-function Stories({ feed, setFeed, error, seen, onOpen }) {
+// Said once, before the reader finds the switch: what the extension sends where. Gone when they answer.
+function Notice() {
+  const [isOn, setOn] = useState(null); // null until the setting is known, or once the notice is answered
+  useEffect(() => {
+    if (localStorage.getItem("defacto.told")) return;
+    api("/settings").then((s) => setOn(!!s.background)).catch(() => {});
+  }, []);
+  if (!isOn) return null;
+  const answer = (keep) => {
+    try { localStorage.setItem("defacto.told", "1"); } catch { /* private mode */ }
+    setOn(null);
+    if (!keep) api("/settings", { background: false }).catch(() => {});
+  };
+  return (
+    <Banner
+      status="info"
+      title="With the browser extension, defacto reads along"
+      description="Each news article you open at a known outlet is sent to Claude for a lean estimate, and its title joins a list in a file on this computer. That list is your dot on the chart. You can change this later under Chart."
+      endContent={<HStack gap={2}><Button size="sm" label="Switch it off" onClick={() => answer(false)} /><Button size="sm" variant="primary" label="Keep it on" onClick={() => answer(true)} /></HStack>}
+    />
+  );
+}
+
+const SIDES = ["left", "centre", "right"];
+const loadGuesses = () => { try { return JSON.parse(localStorage.getItem("defacto.guess")) || { asked: [], right: 0 }; } catch { return { asked: [], right: 0 }; } };
+
+// The opening of an article with its outlet hidden: the reader says which side wrote it, then sees who did.
+function Guess({ onRead }) {
+  const [q, setQ] = useState(null); // the passage; { message } when there is none
+  const [said, setSaid] = useState(null);
+  const [tally, setTally] = useState(loadGuesses); // addresses asked and how many the reader got right, kept on this computer
+  const [isHidden, setHidden] = useState(false);
+  const ask = useCallback((asked) => {
+    setSaid(null);
+    setQ(null);
+    api(`/guess?skip=${encodeURIComponent(asked.slice(-40).join(" "))}`).then(setQ).catch(() => setQ({ message: "offline" }));
+  }, []);
+  useEffect(() => { ask(loadGuesses().asked); }, [ask]);
+
+  if (isHidden || q?.message) return null;
+  const answer = (side) => {
+    const next = { asked: [...tally.asked, q.url], right: tally.right + (side === q.rating ? 1 : 0) };
+    setSaid(side);
+    setTally(next);
+    try { localStorage.setItem("defacto.guess", JSON.stringify(next)); } catch { /* private mode */ }
+  };
+  return (
+    <Card padding={5}>
+      <VStack gap={3}>
+        <HStack hAlign="between" vAlign="center" gap={2}>
+          <Heading level={3}>Which side wrote this?</Heading>
+          <Button size="sm" variant="ghost" label="Hide" onClick={() => setHidden(true)} />
+        </HStack>
+        {!q ? <Skeleton height={120} /> : (
+          <>
+            <Text type="supporting" color="secondary">The opening of a news article from one of the outlets defacto follows. Its name is hidden.</Text>
+            {q.text.split("\n\n").map((p, i) => <Text key={i} as="p">{p}</Text>)}
+            {!said ? (
+              <HStack gap={2} wrap="wrap">
+                {SIDES.map((side) => <Button key={side} label={side === "centre" ? "Centre" : `The ${side}`} onClick={() => answer(side)} />)}
+              </HStack>
+            ) : (
+              <VStack gap={2}>
+                <Banner
+                  status={said === q.rating ? "success" : "info"}
+                  title={`${said === q.rating ? "Yes." : `You said ${said === "centre" ? "the centre" : `the ${said}`}.`} It is from ${q.outlet}, which AllSides rates ${q.rating || "nowhere"}.`}
+                  description={`Reading only the text, defacto put this article ${q.tilt > 0 ? "right" : "left"} of centre (${q.tilt > 0 ? "+" : ""}${q.tilt} on a scale of -2 to +2)${q.loaded != null ? `, with ${Math.round(q.loaded * 100)}% of its sentences in loaded wording` : ""}. You have ${tally.right} of ${tally.asked.length} right.`}
+                />
+                <HStack gap={2} wrap="wrap">
+                  <Button variant="primary" label="Another" onClick={() => ask(tally.asked)} />
+                  <Button label="Read the article" onClick={() => onRead(q.title, { article: q.url })} />
+                </HStack>
+              </VStack>
+            )}
+          </>
+        )}
+      </VStack>
+    </Card>
+  );
+}
+
+function Stories({ feed, setFeed, error, seen, onOpen, onRead }) {
   const [busy, setBusy] = useState(false);
   const [topic, setTopic] = useState("All");
   const [count, setCount] = useState(6);
@@ -253,6 +334,8 @@ function Stories({ feed, setFeed, error, seen, onOpen }) {
             </HStack>
           )}
           {feed.message && <Banner status="warning" title={feed.message} description={old ? `These stories were pulled ${ago(feed.at)}.` : undefined} />}
+          <Notice />
+          {topic === "All" && <Guess onRead={onRead} />}
           {topic === BLIND && <Text type="supporting" color="secondary">Stories that two or more outlets on one side are covering and no outlet on the other side is, among the outlets defacto follows.</Text>}
           {list.slice(0, count).map((s, i) => (
             <StoryCard key={storyKey(s.urls)} story={s} isLead={i === 0} isSeen={seen.has(storyKey(s.urls))} isWorking={feed.working} onOpen={onOpen} />
@@ -324,7 +407,10 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
   const all = brief.articles.length;
   const others = brief.others || [];
   const body = brief.sentences.filter((s) => s.body !== false);
-  const alone = all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).sort((a, b) => (a.body === false ? 0 : 1) - (b.body === false ? 0 : 1)) : [];
+  // Facts one outlet alone reported: the one picked as mattering most first, then asides, then the rest.
+  const top = brief.sentences[brief.standout];
+  const rank = (s) => (s === top ? 0 : s.body === false ? 1 : 2);
+  const alone = all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).sort((a, b) => rank(a) - rank(b)) : [];
   const pictured = brief.articles.find((a) => a.image);
   const photo = pictured?.image;
   const hasSlants = !!slants && Object.keys(SLANT_OUTLET).every((k) => slants[k]);

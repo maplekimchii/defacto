@@ -328,3 +328,29 @@ def slant(brief: dict, side: str, call=rewrite._call) -> dict | None:
     present = lambda key: [w for w in dict.fromkeys(w.strip() for w in obj.get(key, [])) if w and any(w in p for p in paragraphs)]  # noqa: E731
     return {"headline": obj.get("headline") or brief["headline"], "paragraphs": paragraphs, "loaded": present("loaded"), "added": present("added"),
             "left_out": [body[n - 1] for n in dict.fromkeys(obj.get("left_out", [])) if isinstance(n, int) and 0 < n <= len(body)]}
+
+
+STANDOUT_SYSTEM = (
+    "You receive a news story's headline and numbered facts that only one outlet reported. Pick the one a reader "
+    "of the other outlets would most regret missing: the fact that most changes how the story reads. A routine "
+    "detail (a next step everyone expects, a date, a title) is a poor pick when a fact of substance is there. "
+    "Return its number."
+)
+STANDOUT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["pick"], "properties": {"pick": {"type": "integer"}}}
+
+
+def alone(brief: dict) -> list[int]:
+    """Indexes of the brief's sentences that one outlet alone reported; none when the brief rests on one article."""
+    return [n for n, s in enumerate(brief["sentences"]) if len(s["sources"]) == 1] if len(brief["articles"]) > 1 else []
+
+
+def standout(brief: dict, call=rewrite._call) -> int | None:
+    """Index, in the brief's sentences, of the single-outlet fact a reader would most regret missing.
+    The only one when there is one; None when there is none or Claude gives no usable answer."""
+    ids = alone(brief)
+    if len(ids) < 2:
+        return ids[0] if ids else None
+    lines = "\n".join(f"[{k}] {brief['sentences'][n]['text']}" for k, n in enumerate(ids, 1))
+    raw = call(STANDOUT_SYSTEM, [{"role": "user", "content": f"Headline: {brief['headline']}\n\n{lines}"}], STANDOUT_SCHEMA)
+    pick = (rewrite._json(raw) if raw else {}).get("pick")
+    return ids[pick - 1] if isinstance(pick, int) and 0 < pick <= len(ids) else None

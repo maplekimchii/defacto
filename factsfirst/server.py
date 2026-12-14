@@ -8,6 +8,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -371,6 +372,40 @@ def reader_rating(req: RatingRequest) -> dict:
     return {"ok": True}
 
 
+GUESS_CLEAR = 0.75  # how far from the middle an article's lean must be to be a fair question
+GUESS_TRIES = 6
+
+
+def _passage(text: str, least: int = 350, most: int = 900) -> str:
+    """The opening of an article, whole paragraphs until it is long enough to judge, with outlet names hidden."""
+    out = ""
+    for p in (p.strip() for p in text.split("\n") if len(p.strip()) >= 80):  # shorter lines are headings, bylines and datelines
+        out = f"{out}\n\n{p}".strip()
+        if len(out) >= least:
+            break
+    return lean.hide_outlets(out if len(out) <= most else out[:most].rsplit(" ", 1)[0] + "…")
+
+
+@app.get("/guess")
+def guess(skip: str = "") -> dict:
+    """A passage from an article whose lean is clear, at an outlet rated on that same side, for the reader to say
+    which side wrote it before the outlet is shown. `skip`: addresses already asked, separated by spaces. Fails soft with a message."""
+    table = {o["name"]: o["lean"] for o in coverage.OUTLETS}
+    asked = set(skip.split())
+    tilt = lambda e: feeds._mean([e.get("economic"), e.get("social")])  # noqa: E731
+    clear = [(url, e) for url, e in feeds.leans().items() if url not in asked and e.get("label") in ("left", "right") and e["label"] == table.get(e["outlet"]) and abs(tilt(e) or 0) >= GUESS_CLEAR]
+    for url, e in random.sample(clear, min(GUESS_TRIES, len(clear))):
+        try:
+            art = ARTICLES.get(url) or coverage.fetch_article(url)
+        except Exception:
+            art = None
+        if art:
+            ARTICLES[url] = art
+            return {"url": url, "title": art["title"] or e.get("title", ""), "text": _passage(art["text"]), "outlet": e["outlet"], "rating": table.get(e["outlet"]),
+                    "label": e["label"], "tilt": tilt(e), "loaded": e.get("loaded")}
+    return {"message": "No article to guess right now."}
+
+
 @app.get("/history")
 def reading_history() -> dict:
     return {"articles": history.entries()}
@@ -481,9 +516,25 @@ def _todo() -> list[list[str]]:
 
     def done(urls: list[str]) -> bool:
         b = saved.get(feeds.brief_key(urls))
-        return bool(b and (coverage.slanted(b) or len(b["sentences"]) < MIN_SLANT))
+        return bool(b and "standout" in b and (coverage.slanted(b) or len(b["sentences"]) < MIN_SLANT))
 
     return [c["urls"] for c in _cards()[:PREPARE] if not done(c["urls"])]
+
+
+def _standout(key: str) -> None:
+    """Save which single-outlet fact of a saved brief matters most (coverage.standout), once."""
+    saved = feeds._load("briefs.json", {}).get(key)
+    if not saved or "standout" in saved or not saved.get("sentences"):
+        return
+    try:
+        pick = coverage.standout(saved)
+    except Exception as e:
+        log.warning("standout failed: %s", e)
+        _pause(e)
+        return
+    with WRITING:
+        briefs = feeds._load("briefs.json", {})
+        feeds._save("briefs.json", {**briefs, key: {**briefs.get(key, saved), "standout": pick}})
 
 
 def _prepare() -> None:
@@ -494,6 +545,7 @@ def _prepare() -> None:
 
     def one(urls: list[str]) -> None:
         brief(BriefRequest(urls=urls))
+        _standout(feeds.brief_key(urls))
         brief_slants(BriefRequest(urls=urls))
 
     try:
@@ -601,8 +653,9 @@ def chart(kind: str | None = None) -> dict:
     table = {o["name"]: o["lean"] for o in coverage.OUTLETS}
     read = history.entries()
     dots = feeds.positions(feeds.leans(), kind if kind in feeds.KINDS else None)
+    choice = feeds.story_choice()
     return {
-        "outlets": [{**p, "lean": table.get(p["outlet"])} for p in dots],
+        "outlets": [{**p, "lean": table.get(p["outlet"]), "choice": choice.get(p["outlet"])} for p in dots],
         "reader": feeds.position(read),
         "articles": [{**e, "tilt": feeds._mean([e.get("economic"), e.get("social")]), "lean": table.get(e["outlet"])} for e in read],
         "agreement": feeds.agreement(dots, table),

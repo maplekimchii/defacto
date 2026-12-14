@@ -199,3 +199,18 @@ def test_clean_drops_promotion_lines_and_keeps_the_reporting():
 def test_kind_is_opinion_by_address_title_or_the_share_of_opinion_sentences():
     assert coverage.kind("https://x.com/opinion/a") == "opinion" and coverage.kind("https://x.com/news/a", "Opinion: why") == "opinion"
     assert coverage.kind("https://x.com/article/a", "T", 0.6) == "opinion" and coverage.kind("https://x.com/article/opinionated-senator", "T", 0.2) == "news"
+
+
+def test_standout_picks_among_the_facts_one_outlet_alone_reported():
+    b = {"headline": "H", "articles": [{}, {}], "sentences": [{"text": "Both.", "sources": [0, 1]}, {"text": "Minor.", "sources": [0]}, {"text": "Major.", "sources": [1]}]}
+    asked = []
+
+    def call(system, messages, schema):
+        asked.append(messages[0]["content"])
+        return json.dumps({"pick": 2})
+
+    assert coverage.standout(b, call=call) == 2 and asked == ["Headline: H\n\n[1] Minor.\n[2] Major."]
+    assert coverage.standout(b, call=lambda *a: json.dumps({"pick": 7})) is None
+    one = {**b, "sentences": b["sentences"][:2]}
+    assert coverage.standout(one, call=lambda *a: pytest.fail("nothing to choose")) == 1
+    assert coverage.standout({**b, "articles": [{}]}, call=lambda *a: pytest.fail("one article")) is None

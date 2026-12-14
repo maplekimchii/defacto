@@ -104,6 +104,10 @@ def test_card_gives_a_story_its_urls_split_and_the_teaser_from_its_saved_rewrite
     ready = feeds.card({"title": "Raw title", "topic": "World"}, members, saved)
     assert (ready["title"], ready["ready"], ready["dek"], ready["hook"]) == ("Neutral headline", True, "First fact.", {"text": "Fox News reported a detail here.", "by": "Fox News"})
     assert ready["words"] == 8
+    saved["u1\nu2"]["sentences"].append({"text": "CNN alone reported the bigger fact.", "sources": [0], "body": True})
+    assert feeds.card({"title": "t"}, members, saved)["hook"]["by"] == "Fox News"  # the first, until one is picked
+    saved["u1\nu2"]["standout"] = 2
+    assert feeds.card({"title": "t"}, members, saved)["hook"] == {"text": "CNN alone reported the bigger fact.", "by": "CNN"}
 
 
 def test_served_summary_counts_what_each_surface_showed_by_outlet_rating():
@@ -153,3 +157,15 @@ def test_agreement_counts_outlets_whose_text_lean_lands_on_their_rated_side():
             {"outlet": "R2", "tilt": 0.1, "scored": 5}, {"outlet": "few", "tilt": 2, "scored": 2}, {"outlet": "unrated", "tilt": 1, "scored": 9}]
     ratings = {"L": "left", "C": "centre", "R": "right", "R2": "right", "few": "left"}
     assert feeds.agreement(dots, ratings) == {"n": 4, "agree": 2, "opposite": 1}
+
+
+def test_company_scores_each_article_by_which_side_covers_its_story_and_story_choice_averages_by_outlet():
+    item = lambda outlet, lean, url: {"outlet": outlet, "lean": lean, "url": url}  # noqa: E731
+    f = {"items": [item("A", "left", "a1"), item("L1", "left", "l1"), item("L2", "left", "l2"), item("R1", "right", "r1"), item("C", "centre", "c1"),
+                   item("A", "left", "a2"), item("R1", "right", "r2")],
+         "stories": [{"items": [0, 1, 2, 3, 4]}, {"items": [5, 6]}]}
+    got = feeds.company(f)
+    assert got["a1"] == {"outlet": "A", "score": -0.33} and got["r1"] == {"outlet": "R1", "score": -1.0} and got["c1"]["score"] == -0.5
+    assert "a2" not in got  # one other outlet on the story says too little
+    rows = {f"u{n}": {"outlet": "A", "score": -1.0} for n in range(4)} | {f"v{n}": {"outlet": "B", "score": 1.0} for n in range(4)} | {"w": {"outlet": "few", "score": 1.0}}
+    assert feeds.story_choice(rows) == {"A": -1.11, "B": 0.89} and feeds.story_choice({}) == {}
