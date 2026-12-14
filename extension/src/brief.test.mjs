@@ -96,7 +96,7 @@ test("steer says which way a feed tilts against what the outlets published, or n
   assert.equal(steer({ surface: "x.com", n: 5, split: { left: 5, centre: 0, right: 0 } }, published), null);
 });
 
-import { phraseMarks, sourceMix, tint } from "./brief.js";
+import { layers, phraseMarks, sourceMix, tint } from "./brief.js";
 
 test("sourceMix says which side reported a sentence and names an outlet that reported it alone", () => {
   const articles = [{ outlet: "CNN", lean: "left" }, { outlet: "Fox News", lean: "right" }, { outlet: "Reuters", lean: "centre" }, { outlet: "Blog", lean: null }];
@@ -123,4 +123,15 @@ test("plottable can ask for other axes", () => {
 
 test("a label that would run past the chart's edge goes on another side", () => {
   assert.equal(placeLabels([{ x: 95, y: 50, text: "wide label" }], 13, 5.8, 0, 100)[0].anchor, "end");
+});
+
+test("layers flags reworded and added pieces, and a loaded phrase inside an added passage", () => {
+  assert.deepEqual(layers("The regime did A, as the regime did in 2019.", ["regime"], ["as the regime did in 2019", "absent"]), [
+    { text: "The ", loaded: false, added: false },
+    { text: "regime", loaded: true, added: false },
+    { text: " did A, ", loaded: false, added: false },
+    { text: "as the regime did in 2019", loaded: false, added: true },
+    { text: ".", loaded: false, added: false },
+  ]);
+  assert.deepEqual(layers("An awful move, critics say.", ["awful"], ["An awful move"]).map((p) => [p.text, p.loaded, p.added]), [["An ", false, true], ["awful", true, true], [" move", false, true], [", critics say.", false, false]]);
 });

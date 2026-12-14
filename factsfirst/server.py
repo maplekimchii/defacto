@@ -429,22 +429,24 @@ MIN_SLANT = 5  # a brief shorter than this is a stub: nothing to reframe
 
 @app.post("/brief/slants")
 def brief_slants(req: BriefRequest) -> dict:
-    """The saved brief as left- and right-leaning outlets would word it (coverage.SLANTS). Written once, then saved with the brief."""
+    """The saved brief as left- and right-leaning outlets would tell it (coverage.SLANTS). Written once, then saved
+    with the brief. Versions saved in an older shape are written again; when that fails, the older ones are sent."""
     req = _story(req)
     key = feeds.brief_key(req.urls or [req.url])
     saved = feeds._load("briefs.json", {}).get(key)
     if not saved or len(saved["sentences"]) < MIN_SLANT:
         return {"slants": {}}
-    if saved.get("slants"):
+    if coverage.slanted(saved):
         return {"slants": saved["slants"]}
     try:
         with ThreadPoolExecutor(len(coverage.SLANTS)) as pool:
             slants = dict(zip(coverage.SLANTS, pool.map(lambda side: coverage.slant(saved, side), coverage.SLANTS)))
     except Exception as e:
         log.warning("slants failed: %s", e)
-        return {"slants": {}}
+        PAUSE["until"] = time.time() + RETRY_AFTER
+        return {"slants": saved.get("slants") or {}}
     if not all(slants.values()):  # all four or none: the slider has no gaps
-        return {"slants": {}}
+        return {"slants": saved.get("slants") or {}}
     with WRITING:
         briefs = feeds._load("briefs.json", {})
         feeds._save("briefs.json", {**briefs, key: {**briefs.get(key, saved), "slants": slants}})
@@ -454,6 +456,8 @@ def brief_slants(req: BriefRequest) -> dict:
 WRITING = threading.Lock()  # one writer at a time for the saved rewrites
 BUSY = {"refresh": False, "prepare": False}
 STALE = 30 * 60
+PAUSE = {"until": 0.0}  # after a failed Claude call (no credit, no network), background writing waits this long
+RETRY_AFTER = 10 * 60
 PREPARE = 14  # top stories rewritten ahead of the reader, so the feed can tease them and they open at once
 
 
@@ -463,7 +467,7 @@ def _todo() -> list[list[str]]:
 
     def done(urls: list[str]) -> bool:
         b = saved.get(feeds.brief_key(urls))
-        return bool(b and (b.get("slants") or len(b["sentences"]) < MIN_SLANT))
+        return bool(b and (coverage.slanted(b) or len(b["sentences"]) < MIN_SLANT))
 
     return [c["urls"] for c in _cards()[:PREPARE] if not done(c["urls"])]
 
@@ -493,6 +497,7 @@ def _refresh() -> None:
         feeds.refresh()
     except Exception as e:
         log.warning("feed refresh failed: %s", e)
+        PAUSE["until"] = time.time() + RETRY_AFTER
     finally:
         BUSY["refresh"] = False
     _prepare()
@@ -508,7 +513,7 @@ def story_feed() -> dict:
     """Stories several outlets cover right now, from the outlets' own RSS feeds."""
     f = feeds.feed()
     # Keep itself fresh: an old feed is pulled again, and missing rewrites are written, while the reader looks at this one.
-    if has_key() and not (BUSY["refresh"] or BUSY["prepare"]):
+    if has_key() and time.time() > PAUSE["until"] and not (BUSY["refresh"] or BUSY["prepare"]):
         if f["at"] and time.time() - f["at"] > STALE:
             threading.Thread(target=_refresh, daemon=True).start()
         elif _todo():

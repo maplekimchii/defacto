@@ -243,43 +243,59 @@ def brief(articles: list[dict], call=rewrite._call) -> dict | None:
 
 # The same brief as outlets of four leans would word it: the reader moves a slider and watches the framing change.
 SLANTS = {
-    "-2": "a strongly left-leaning outlet. The slant is plain to any reader: charged word choice, the left's framing of who is responsible, the facts the left cares about first",
-    "-1": "a slightly left-leaning outlet. The slant is subtle: a few word choices, the order of emphasis, whose view frames the story",
-    "1": "a slightly right-leaning outlet. The slant is subtle: a few word choices, the order of emphasis, whose view frames the story",
-    "2": "a strongly right-leaning outlet. The slant is plain to any reader: charged word choice, the right's framing of who is responsible, the facts the right cares about first",
+    "-2": "a strongly left-leaning outlet. The slant is plain to any reader: charged word choice, the left's framing of who is responsible, the facts the left cares about first. It leaves out several facts that do not help its case, and adds context freely",
+    "-1": "a slightly left-leaning outlet. The slant is subtle: a few word choices, the order of emphasis, whose view frames the story. It leaves out one or two facts at most, and adds one piece of context at most",
+    "1": "a slightly right-leaning outlet. The slant is subtle: a few word choices, the order of emphasis, whose view frames the story. It leaves out one or two facts at most, and adds one piece of context at most",
+    "2": "a strongly right-leaning outlet. The slant is plain to any reader: charged word choice, the right's framing of who is responsible, the facts the right cares about first. It leaves out several facts that do not help its case, and adds context freely",
 }
 SLANT_SYSTEM = (
-    "You show a reader how framing changes a news story. You receive a neutral news brief. Rewrite it as it "
-    "would read in {who}.\n"
-    "Change only framing: word choice, verbs of attribution (said versus claimed or admitted), labels for people "
-    "and groups, which fact leads a paragraph, and whose view is given as the frame. Keep every fact, number, "
-    "name and quotation of the brief; add no fact and no quotation, and drop none. It stays a news article, not "
-    "an opinion column: no first person, no invented detail. Keep the same number of paragraphs.\n"
-    "Return the headline, the paragraphs, and `loaded`: up to 14 short phrases (one to five words), copied "
-    "character for character from your text, that carry the slant."
+    "You show a reader how one event reads in outlets on different sides. You receive a neutral news brief with "
+    "its sentences numbered. Write the story as it would run in {who}.\n"
+    "An outlet slants a story in three ways, and you do each as that outlet would:\n"
+    "- Reword: word choice, verbs of attribution (said versus claimed or admitted), labels for people and groups, "
+    "which fact leads a paragraph, whose view is given as the frame.\n"
+    "- Leave out: drop facts that outlet would play down or skip.\n"
+    "- Add: background that outlet would bring in to make its case, such as a person's record, an earlier event "
+    "or a comparison. Add only what is true as far as you know and what a real outlet could print: no invented "
+    "quotation, number or source.\n"
+    "Quotations you keep stay word for word. It stays a news article, not an opinion column: no first person. Do "
+    "not print the sentence numbers.\n"
+    "Return the headline and the paragraphs, then three lists that let the reader see what you did. `loaded`: up "
+    "to 14 short phrases (one to five words) that carry the slant by wording. `added`: every passage you added, "
+    "each the shortest run of words that holds the added claim. Copy the entries of both lists character for "
+    "character from your paragraphs. `left_out`: the numbers of the brief's sentences none of whose facts are in "
+    "your text."
 )
 SLANT_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["headline", "paragraphs", "loaded"],
+    "required": ["headline", "paragraphs", "loaded", "added", "left_out"],
     "properties": {"headline": {"type": "string"}, "paragraphs": {"type": "array", "items": {"type": "string"}},
-                   "loaded": {"type": "array", "items": {"type": "string"}}},
+                   "loaded": {"type": "array", "items": {"type": "string"}}, "added": {"type": "array", "items": {"type": "string"}},
+                   "left_out": {"type": "array", "items": {"type": "integer"}}},
 }
 
 
+def slanted(brief: dict | None) -> bool:
+    """True when the brief has its slanted versions in the current shape (with what each added and left out)."""
+    slants = (brief or {}).get("slants") or {}
+    return bool(slants) and all("added" in v for v in slants.values())
+
+
 def slant(brief: dict, side: str, call=rewrite._call) -> dict | None:
-    """{headline, paragraphs, loaded} for one key of SLANTS; None when Claude declines or returns no text.
-    `loaded` keeps only phrases that really are in the returned text."""
+    """{headline, paragraphs, loaded, added, left_out} for one key of SLANTS; None when Claude declines or
+    returns no text. `loaded` and `added` keep only passages that really are in the returned paragraphs;
+    `left_out` is the text of the brief's sentences the version dropped."""
+    body = [s["text"] for s in brief["sentences"] if s.get("body", True)]
     paras: dict[int, list[str]] = {}
-    for s in brief["sentences"]:
-        if s.get("body", True):
-            paras.setdefault(s.get("para", 0), []).append(s["text"])
-    body = "\n\n".join(" ".join(p) for _, p in sorted(paras.items()))
-    raw = call(SLANT_SYSTEM.format(who=SLANTS[side]), [{"role": "user", "content": f"Headline: {brief['headline']}\n\n{body}"}], SLANT_SCHEMA)
+    for n, s in enumerate((s for s in brief["sentences"] if s.get("body", True)), 1):
+        paras.setdefault(s.get("para", 0), []).append(f"[{n}] {s['text']}")
+    numbered = "\n\n".join(" ".join(p) for _, p in sorted(paras.items()))
+    raw = call(SLANT_SYSTEM.format(who=SLANTS[side]), [{"role": "user", "content": f"Headline: {brief['headline']}\n\n{numbered}"}], SLANT_SCHEMA)
     obj = rewrite._json(raw) if raw else {}
     paragraphs = [p.strip() for p in obj.get("paragraphs", []) if p.strip()]
     if not paragraphs:
         return None
-    text = "\n".join([obj.get("headline", ""), *paragraphs])
-    return {"headline": obj.get("headline") or brief["headline"], "paragraphs": paragraphs,
-            "loaded": [w for w in dict.fromkeys(w.strip() for w in obj.get("loaded", [])) if w and w in text]}
+    present = lambda key: [w for w in dict.fromkeys(w.strip() for w in obj.get(key, [])) if w and any(w in p for p in paragraphs)]  # noqa: E731
+    return {"headline": obj.get("headline") or brief["headline"], "paragraphs": paragraphs, "loaded": present("loaded"), "added": present("added"),
+            "left_out": [body[n - 1] for n in dict.fromkeys(obj.get("left_out", [])) if isinstance(n, int) and 0 < n <= len(body)]}

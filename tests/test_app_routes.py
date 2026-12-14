@@ -165,13 +165,19 @@ def test_slants_are_written_once_for_a_saved_brief_and_all_four_or_none(client, 
     feeds._save("briefs.json", {"u": {"headline": "H", "articles": [], "sentences": sentences}, "stub": {"headline": "H", "articles": [], "sentences": sentences[:2]}})
     assert client.post("/brief/slants", json={"url": "unknown"}).json() == {"slants": {}}
     assert client.post("/brief/slants", json={"url": "stub"}).json() == {"slants": {}}  # too short to reframe
-    monkeypatch.setattr(coverage, "slant", lambda brief, side: None if side == "2" else {"headline": side, "paragraphs": ["p"], "loaded": []})
+    monkeypatch.setattr(coverage, "slant", lambda brief, side: None if side == "2" else {"headline": side, "paragraphs": ["p"], "loaded": [], "added": [], "left_out": []})
     assert client.post("/brief/slants", json={"url": "u"}).json() == {"slants": {}}  # one missing: none shown, none saved
-    monkeypatch.setattr(coverage, "slant", lambda brief, side: {"headline": side, "paragraphs": ["p"], "loaded": []})
+    monkeypatch.setattr(coverage, "slant", lambda brief, side: {"headline": side, "paragraphs": ["p"], "loaded": [], "added": [], "left_out": []})
     assert sorted(client.post("/brief/slants", json={"url": "u"}).json()["slants"]) == ["-1", "-2", "1", "2"]
     monkeypatch.setattr(coverage, "slant", lambda *a: pytest.fail("written twice"))
     assert client.post("/brief/slants", json={"url": "u"}).json()["slants"]["-2"]["headline"] == "-2"
     assert client.post("/brief", json={"url": "u"}).json()["slants"]["1"]["paragraphs"] == ["p"]  # sent with the brief
+    old = {"1": {"headline": "old", "paragraphs": ["p"], "loaded": []}}
+    feeds._save("briefs.json", {"u": {"headline": "H", "articles": [], "sentences": sentences, "slants": old}})
+    monkeypatch.setattr(coverage, "slant", lambda brief, side: None)
+    assert client.post("/brief/slants", json={"url": "u"}).json() == {"slants": old}  # an older shape stays until it can be written again
+    monkeypatch.setattr(coverage, "slant", lambda brief, side: {"headline": side, "paragraphs": ["p"], "loaded": [], "added": [], "left_out": []})
+    assert "added" in client.post("/brief/slants", json={"url": "u"}).json()["slants"]["1"]
 
 
 def test_wording_counts_flagged_and_non_factual_sentences_and_skips_quotes_and_short_texts():

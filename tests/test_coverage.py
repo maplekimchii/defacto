@@ -171,17 +171,19 @@ def test_brief_asks_again_once_when_several_outlets_yield_a_stub():
     assert len(coverage.brief(TWO, call=lambda *a: replies.pop(0))["sentences"]) == 1 and len(replies) == 1
 
 
-def test_slant_rewrites_the_body_and_keeps_only_loaded_phrases_that_are_in_its_text():
+def test_slant_numbers_the_body_and_reports_what_it_reworded_added_and_left_out():
     b = {"headline": "H", "sentences": [{"text": "A.", "sources": [0, 1], "para": 0, "body": True}, {"text": "Aside.", "sources": [0], "para": 0, "body": False},
                                         {"text": "B.", "sources": [0], "para": 1, "body": True}]}
     asked = []
-    reply = json.dumps({"headline": "Regime does A", "paragraphs": ["The regime did A.", " ", "B, critics admit."], "loaded": ["regime", "admit", "not there", "regime"]})
+    reply = json.dumps({"headline": "Regime does A", "paragraphs": ["The regime did A, as it did in 2019.", " "], "loaded": ["regime", "not there", "regime"],
+                        "added": ["as it did in 2019", "made up"], "left_out": [2, 2, 9]})
 
     def call(system, messages, schema):
         asked.append((system, messages[0]["content"]))
         return reply
 
     out = coverage.slant(b, "-2", call=call)
-    assert out == {"headline": "Regime does A", "paragraphs": ["The regime did A.", "B, critics admit."], "loaded": ["regime", "admit"]}
-    assert "strongly left-leaning" in asked[0][0] and asked[0][1] == "Headline: H\n\nA.\n\nB."  # the aside is not part of the article
+    assert out == {"headline": "Regime does A", "paragraphs": ["The regime did A, as it did in 2019."], "loaded": ["regime"], "added": ["as it did in 2019"], "left_out": ["B."]}
+    assert "strongly left-leaning" in asked[0][0] and asked[0][1] == "Headline: H\n\n[1] A.\n\n[2] B."  # the aside is not part of the article
     assert coverage.slant(b, "1", call=lambda *a: None) is None
+    assert coverage.slanted({"slants": {"1": out}}) and not coverage.slanted({"slants": {"1": {"headline": "old shape"}}}) and not coverage.slanted({})

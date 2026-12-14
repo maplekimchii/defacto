@@ -133,3 +133,13 @@ export const phraseMarks = (text, phrases) =>
     const start = text.indexOf(p);
     return start < 0 ? [] : [{ start, end: start + p.length }];
   });
+
+// A slanted paragraph cut into pieces, each flagged `loaded` (wording that carries the slant) and `added`
+// (a passage the version added to the story). A loaded phrase can sit inside an added passage.
+export const layers = (text, loaded, added) => {
+  const spans = (phrases) => phraseMarks(text, phrases);
+  const inside = (marks, at) => marks.some((m) => m.start <= at && at < m.end);
+  const [L, A] = [spans(loaded), spans(added)];
+  const cuts = [...new Set([0, text.length, ...[...L, ...A].flatMap((m) => [m.start, m.end])])].sort((a, b) => a - b);
+  return cuts.slice(0, -1).map((start, i) => ({ text: text.slice(start, cuts[i + 1]), loaded: inside(L, start), added: inside(A, start) }));
+};

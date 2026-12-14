@@ -26,7 +26,7 @@ import { VStack } from "@astryxdesign/core/VStack";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LeanChart, METRICS, PRESETS } from "./LeanChart.jsx";
 import { LeanChart3D } from "./LeanChart3D.jsx";
-import { leanWords, nextStory, paragraphs, phraseMarks, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
+import { layers, leanWords, nextStory, paragraphs, plottable, ratingPattern, segments, shares, sourceMix, steer, storyKey, tint } from "./brief.js";
 
 const API = location.protocol.startsWith("http") ? "" : "http://localhost:8000";
 const LEAN_TOKEN = { left: "blue", centre: "gray", right: "red" };
@@ -268,6 +268,8 @@ const MARK_STYLE = { background: "none", color: "inherit", textDecoration: "unde
 const SLANT_NAME = { "-2": "Left", "-1": "Lean left", 0: "Neutral", 1: "Lean right", 2: "Right" };
 const SLANT_OUTLET = { "-2": "a strongly left-leaning", "-1": "a slightly left-leaning", 1: "a slightly right-leaning", 2: "a strongly right-leaning" };
 const ONE_OUTLET_SHOWN = 3;
+const ADDED = { textDecoration: "underline", textDecorationThickness: 2, textUnderlineOffset: 4, textDecorationColor: "var(--color-accent)" }; // a passage a slanted version added
+const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 // One sentence of the rewrite. With `isOn`, its background says which side's outlets reported it and
 // hovering names them; the text itself never moves.
@@ -296,8 +298,10 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
     api("/brief", reading.request)
       .then((b) => {
         mine(setBrief)(b);
+        // Versions saved before they said what they added and left out are shown, and asked for again.
+        const current = b.slants && Object.values(b.slants).every((v) => v.added);
         if (b.slants) mine(setSlants)(b.slants);
-        else if (b.sentences) api("/brief/slants", reading.request).then((r) => mine(setSlants)(r.slants)).catch(() => mine(setSlants)({ failed: true }));
+        if (b.sentences && !current) api("/brief/slants", reading.request).then((r) => mine(setSlants)(r.slants)).catch(() => b.slants || mine(setSlants)({ failed: true }));
       })
       .catch(() => mine(setBrief)({ message: "The defacto server isn't running." }));
   }, [reading]);
@@ -311,7 +315,7 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
   const alone = all > 1 ? brief.sentences.filter((s) => s.sources.length === 1).sort((a, b) => (a.body === false ? 0 : 1) - (b.body === false ? 0 : 1)) : [];
   const photo = brief.articles.find((a) => a.image)?.image;
   const hasSlants = !!slants && Object.keys(SLANT_OUTLET).every((k) => slants[k]);
-  const version = slant && hasSlants ? slants[slant] : null;
+  const version = slant && hasSlants ? { added: [], left_out: [], ...slants[slant] } : null;
   const openArticle = (a) => onRead(a.title || a.outlet, { article: a.url });
   return (
     <Section>
@@ -334,19 +338,19 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
             )}
             <Text type="supporting" color="secondary">Pick an outlet to read its own article here.</Text>
           </VStack>
-          {photo && <Photo src={photo} ratio={16 / 9} />}
-          {all === 1 && <Banner status="warning" title="No other outlet's coverage of this event was found" description="The brief below rests on one article." />}
           <Slider
-            label="How it is worded"
+            label="Who is telling it"
             description={slant && version
-              ? `The same facts, as ${SLANT_OUTLET[slant]} outlet might word them. Written by Claude to show framing; the shaded words carry it.`
-              : "Neutral, from what the outlets agree on. Slide to see the same facts framed from the left or the right."}
+              ? `The same story, as ${SLANT_OUTLET[slant]} outlet might tell it. Written by Claude to show how a side slants a story: ${count(version.loaded.length, "phrase")} reworded, ${count(version.added.length, "passage")} added, ${count(version.left_out.length, "fact")} left out.`
+              : "Neutral, from what the outlets agree on. Slide to see the same story as the left or the right would tell it: what each rewords, adds and leaves out."}
             min={-2} max={2} step={1} value={slant} onChange={setSlant} valueDisplay="none"
             marks={[-2, -1, 0, 1, 2].map((value) => ({ value, label: SLANT_NAME[value] }))}
             isDisabled={!hasSlants}
             containerStyle={{ paddingInline: 14 }}
             disabledMessage={!slants ? "Writing the left and right versions…" : slants.failed ? "The server did not answer. Restart it, then reload." : "This rewrite is too short to reframe."}
           />
+          {photo && <Photo src={photo} ratio={16 / 9} />}
+          {all === 1 && <Banner status="warning" title="No other outlet's coverage of this event was found" description="The brief below rests on one article." />}
           <Switch
             label="Show who reported what"
             description="Blue: only left-rated outlets reported the sentence. Red: only right-rated. Dotted line: one outlet alone. Hover a sentence for the names."
@@ -355,14 +359,34 @@ function Brief({ reading, onRead, upNext, onOpen, onBack }) {
           {version
             ? version.paragraphs.map((p, i) => (
               <Text key={i} as="p" type="large">
-                {segments(p, phraseMarks(p, version.loaded)).map((piece, k) =>
-                  piece.mark ? <mark key={k} style={{ background: tint(slant / 2), color: "inherit", borderRadius: 3 }}>{piece.text}</mark> : piece.text)}
+                {layers(p, version.loaded, version.added).map((piece, k) => {
+                  if (!piece.loaded && !piece.added) return piece.text;
+                  const style = { background: piece.loaded ? tint(slant / 2) : "transparent", color: "inherit", borderRadius: piece.added ? 0 : 3, ...(piece.added ? ADDED : {}) };
+                  const word = <mark key={k} style={style}>{piece.text}</mark>;
+                  return piece.added ? <Tooltip key={k} content="Added by this version. It is not in the outlets' reporting, and nobody checked it.">{word}</Tooltip> : word;
+                })}
               </Text>
             ))
             : paragraphs(body).map((p, i) => (
               <Text key={i} as="p" type="large">{p.map((s, k) => <Sentence key={k} s={s} articles={brief.articles} isOn={who} />)}</Text>
             ))}
-          {alone.length > 0 && (
+          {version && (
+            <Card padding={4} variant="muted">
+              <VStack gap={3}>
+                <VStack gap={1}>
+                  <Heading level={3}>{`What the ${SLANT_NAME[slant].toLowerCase()} version did`}</Heading>
+                  <Text type="supporting" color="secondary">
+                    <mark style={{ background: tint(slant / 2), color: "inherit", borderRadius: 3 }}>Shaded</mark>{": reworded. "}
+                    <mark style={{ background: "transparent", color: "inherit", ...ADDED }}>Underlined</mark>{": added, not from the outlets' reporting. Below: left out."}
+                  </Text>
+                </VStack>
+                {version.left_out.length
+                  ? <List>{version.left_out.map((t, i) => <ListItem key={i}><Text color="secondary" style={{ textDecoration: "line-through", textDecorationColor: "var(--color-border-emphasized)" }}>{t}</Text></ListItem>)}</List>
+                  : <Text color="secondary">It left nothing out.</Text>}
+              </VStack>
+            </Card>
+          )}
+          {alone.length > 0 && !version && (
             <Card padding={4} variant="muted">
               <VStack gap={3}>
                 <Heading level={3}>Only one outlet reported</Heading>
