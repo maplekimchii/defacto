@@ -8,8 +8,8 @@ Numbers in this file come from the running app and `README.md` on the day. Re-ch
 
 1. Open `http://localhost:8000/app`. If it does not load, start the server from the repo folder:
    `uv run --env-file .env uvicorn factsfirst.server:app --port 8000`
-2. Check the OpenRouter balance at `https://openrouter.ai/settings/credits`. The server log showed "out of credit" errors earlier today, and later the feed refreshed with new stories, so the balance is unknown. With no credit, anything not already saved fails.
-3. Demo only stories that are already written. At the last check the first 14 stories in Today were ready, 13 of them with slider versions. "Vance urges business leaders" had no slider versions: skip it.
+2. Check the OpenRouter balance at `https://openrouter.ai/settings/credits`. At 14:40 on the day the key had about $742 left, after out-of-credit errors that morning. With no credit, anything not already saved fails.
+3. Prefer stories that are already written: they open at once. At the last check the first 14 stories in Today were ready, 13 of them with slider versions. "Vance urges business leaders" had no slider versions. An unwritten story works when there is credit, but it takes time to write, so do not open one live.
 4. Click through the exact path below once. The feed pulls itself again every 30 minutes, so the order of stories can change between rehearsal and demo. Pick your story by its headline, not by its position.
 5. Close other tabs and notifications. Make the browser text large enough to read from the back.
 
