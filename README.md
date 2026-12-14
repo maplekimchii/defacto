@@ -30,6 +30,20 @@ headlines into stories and picking the single-outlet fact to show first, run on
 when more outlets join it, so it is not written again. Jev (TypeSafe)
 is a switchable second engine, and the evaluation baseline (`RESULTS.md`).
 
+A third local model gives a second opinion on direction, with no Claude call
+(`factsfirst/direction.py`). It is the published left/centre/right classifier
+[`matous-volf/political-leaning-politics`](https://huggingface.co/matous-volf/political-leaning-politics)
+(CC BY-NC 4.0, non-commercial) with two changes: it reads each paragraph with outlet names
+hidden and averages them, and a small calibration layer (`factsfirst/direction.json`)
+corrects its habit of calling most news left. `uv run python -m factsfirst.direction` fits
+that layer on the saved articles against each outlet's AllSides rating and rescoring them.
+Checked with each outlet held out of the fit: 22 of 29 outlets land on their rated side, 1
+on the opposite side (Claude: 22 of 27, none opposite), but only 59% of single articles
+match their outlet's side, so it is a reading of outlets more than of one article. It has
+no check that a text is political. The app shows it on the article meter ("Our model"),
+still there when Claude cannot be reached, and on the chart as an axis and the preset
+"Claude against our model".
+
 ## Layout
 
 - `factsfirst/`: FastAPI server. `engines.py` (local classifiers), `highlight.py` (SHAP

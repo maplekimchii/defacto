@@ -18,6 +18,7 @@ export const METRICS = {
   tilt: { label: "Left-right lean", short: "lean", low: "leans left", high: "leans right", about: "how far an outlet's recent articles lean, estimated by Claude from the text with outlet names hidden" },
   economic: { label: "Economic lean", short: "economic", low: "economic left", high: "economic right", about: "lean on economic questions, estimated by Claude from the text with outlet names hidden" },
   social: { label: "Social lean", short: "social", low: "socially progressive", high: "socially conservative", about: "lean on social questions, estimated by Claude from the text with outlet names hidden" },
+  local: { label: "Lean, defacto's own model", short: "our model", low: "leans left", high: "leans right", about: "how far an outlet's recent articles lean according to a model that runs on this machine, with no Claude call: a published left-centre-right classifier that defacto runs paragraph by paragraph, outlet names hidden, and then calibrates" },
   loaded: { label: "Loaded wording", short: "loaded", share: true, low: "plainer wording", high: "more loaded wording", about: "the share of an outlet's own sentences (quotes left out) that defacto's bias model flags as loaded wording" },
   opinion: { label: "Opinion", short: "opinion", share: true, low: "more plain fact", high: "more opinion", about: "the share of an outlet's own sentences (quotes left out) that defacto's second model does not label factual" },
   choice: { label: "Story choice", short: "story choice", own: true, low: "covers what the left covers", high: "covers what the right covers", about: "which side's outlets cover the same stories as this outlet (right-rated minus left-rated, among the others on each story, against the average outlet). It reads no text, only who published on what" },
@@ -28,6 +29,7 @@ export const PRESETS = [
   { name: "Lean and opinion", x: "tilt", y: "opinion", z: null },
   { name: "Economic and social lean", x: "economic", y: "social", z: null },
   { name: "Lean and story choice", x: "tilt", y: "choice", z: null },
+  { name: "Claude against our model", x: "tilt", y: "local", z: null },
   { name: "3D", x: "economic", y: "loaded", z: "social" },
 ];
 export const show = (key, v) => (METRICS[key].share ? pct(v) : num(v));

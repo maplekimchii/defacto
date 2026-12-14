@@ -88,7 +88,8 @@ def test_lean_route_without_a_url_records_nothing_and_failure_is_soft(client, mo
     client.post("/lean", json={"title": "T", "text": "pasted"})
     assert client.get("/history").json()["articles"] == []
     monkeypatch.setattr(lean, "estimate", lambda title, text: 1 / 0)
-    assert client.post("/lean", json={"title": "T", "text": "x", "url": "https://www.cnn.com/a"}).json() == {"message": "Lean estimate is unavailable right now."}
+    assert client.post("/lean", json={"title": "T", "text": "x", "url": "https://www.cnn.com/a"}).json() == {
+        "message": "Lean estimate is unavailable right now.", "loaded": None, "opinion": None, "local": None, "local_label": None}  # what this machine read still comes back
 
 
 def test_history_can_be_deleted(client):

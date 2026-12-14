@@ -54,12 +54,12 @@ def test_positions_average_each_outlet_over_the_axes_that_had_signal():
         {"outlet": "CNN", "economic": None, "social": None},
         {"outlet": "BBC", "economic": None, "social": None},
     ]
-    assert feeds.positions(leans) == [{"outlet": "CNN", "economic": -1.0, "social": -1.5, "tilt": -1.25, "loaded": None, "opinion": None, "margin": dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion")), "n": 3, "scored": 2}]
+    assert feeds.positions(leans) == [{"outlet": "CNN", "economic": -1.0, "social": -1.5, "tilt": -1.25, "loaded": None, "opinion": None, "local": None, "margin": dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion", "local")), "n": 3, "scored": 2}]
 
 
 def test_position_of_one_reader_is_none_without_signal():
     assert feeds.position([]) is None
-    assert feeds.position([{"economic": 1, "social": None}, {"economic": 0, "social": None}]) == {"economic": 0.5, "social": None, "tilt": 0.5, "loaded": None, "opinion": None, "margin": dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion")), "n": 2, "scored": 2}
+    assert feeds.position([{"economic": 1, "social": None}, {"economic": 0, "social": None}]) == {"economic": 0.5, "social": None, "tilt": 0.5, "loaded": None, "opinion": None, "local": None, "margin": dict.fromkeys(("economic", "social", "tilt", "loaded", "opinion", "local")), "n": 2, "scored": 2}
     # Loaded wording is averaged over every article that has it, lean or no lean.
     assert feeds.position([{"economic": 1, "social": None, "loaded": 0.1}, {"economic": None, "social": None, "loaded": 0.3}])["loaded"] == 0.2
 

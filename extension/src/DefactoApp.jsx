@@ -548,6 +548,11 @@ function Meter({ article, lean, rating, isQuick }) {
         {tilt?.length ? <><LeanMeter value={Math.round((tilt.reduce((a, b) => a + b, 0) / tilt.length) * 100) / 100} /><Text type="supporting">{leanWords(lean)}</Text></>
           : <Text type="supporting" color="secondary">{lean ? (lean.label ? leanWords(lean) : "not available right now") : "estimating…"}</Text>}
       </HStack>
+      {lean?.local_label && (
+        <Tooltip content="A second opinion from a model that runs on this machine, with no Claude call. It reads each paragraph with outlet names hidden. It is right about an outlet's side more often than about one article.">
+          <Text type="supporting"><Text as="span" type="supporting" color="secondary">Our model </Text>{leanWords({ label: lean.local_label })}</Text>
+        </Tooltip>
+      )}
       <Tooltip content="The share of the writer's own sentences that defacto's bias model flags as loaded wording. Quotes are left out.">
         <Text type="supporting"><Text as="span" type="supporting" color="secondary">Loaded wording </Text>{loaded == null ? (isQuick ? "counting…" : "too short to say") : share(loaded)}</Text>
       </Tooltip>
@@ -671,7 +676,7 @@ function Chart() {
 
   if (!data) return <Loading label="Loading the chart…" />;
   if (data.error) return <EmptyState title="The defacto server isn't running." description="Start it, then reload this page." />;
-  const { reader, articles, agreement } = data;
+  const { reader, articles, agreement, agreement_local: own } = data;
   const keys = [plot.x, plot.y, plot.z].filter(Boolean);
   const whole = (o) => keys.every((k) => o[k] != null);
   const outlets = plottable(data.outlets, plot.x, plot.y).filter(whole);
@@ -718,6 +723,9 @@ function Chart() {
           {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
           {agreement?.n >= 5 && (
             <Text>{`A check on the lean: read from the text alone, with outlet names hidden, ${agreement.agree} of ${agreement.n} outlets land on the side AllSides rates them (left, centre or right). ${agreement.opposite} land${agreement.opposite === 1 ? "s" : ""} on the opposite side.`}</Text>
+          )}
+          {own?.n >= 5 && (
+            <Text>{`The same check on defacto's own model, which runs on this machine without Claude: ${own.agree} of ${own.n} outlets on their rated side, ${own.opposite} on the opposite side. Its calibration was fitted on these outlets, so read it as a little flattering.`}</Text>
           )}
           {reader
             ? <Text>{`Your dot is the average of ${reader.scored} article${reader.scored === 1 ? "" : "s"} you read that showed a lean (${reader.n} read in all).`}</Text>

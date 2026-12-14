@@ -160,7 +160,8 @@ def position(leans: list[dict]) -> dict | None:
         return None
     series = {"economic": [e.get("economic") for e in scored], "social": [e.get("social") for e in scored],
               "tilt": [_mean([e.get("economic"), e.get("social")]) for e in scored],  # one left-right number per article
-              "loaded": [e.get("loaded") for e in leans], "opinion": [e.get("opinion") for e in leans]}
+              "loaded": [e.get("loaded") for e in leans], "opinion": [e.get("opinion") for e in leans],
+              "local": [e.get("local") for e in scored]}  # direction.read, over the same articles as `tilt` so the two compare
     return {**{k: _mean(v) for k, v in series.items()}, "margin": {k: _margin(v) for k, v in series.items()}, "n": len(leans), "scored": len(scored)}
 
 
@@ -178,12 +179,12 @@ def positions(leans: dict[str, dict] | list[dict], kind: str | None = None) -> l
     return [{"outlet": name, **p} for name, es in by.items() if (p := position(es))]
 
 
-def agreement(dots: list[dict], ratings: dict[str, str], near: float = 0.25) -> dict:
+def agreement(dots: list[dict], ratings: dict[str, str], near: float = 0.25, key: str = "tilt") -> dict:
     """How often the lean read from the text (outlet names hidden) lands on the side of the outlet's published
     rating: left of -`near` for a left rating, right of +`near` for a right one, between them for centre.
-    Only outlets with three or more scored articles count."""
+    Only outlets with three or more scored articles count. `key` "local" checks defacto's own model (direction.read) instead of Claude."""
     side = lambda t: "left" if t < -near else "right" if t > near else "centre"  # noqa: E731
-    rated = [(side(d["tilt"]), ratings[d["outlet"]]) for d in dots if d.get("tilt") is not None and d["scored"] >= 3 and ratings.get(d["outlet"])]
+    rated = [(side(d[key]), ratings[d["outlet"]]) for d in dots if d.get(key) is not None and d["scored"] >= 3 and ratings.get(d["outlet"])]
     return {"n": len(rated), "agree": sum(got == want for got, want in rated),
             "opposite": sum({got, want} == {"left", "right"} for got, want in rated)}
 
@@ -385,6 +386,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-outlet", type=int, default=8)
     args = ap.parse_args()
+    from factsfirst import direction
     from factsfirst.engines import LocalEngine
     from factsfirst.server import _ensure_punkt, wording
 
@@ -392,6 +394,6 @@ if __name__ == "__main__":
     engine = LocalEngine.from_env()
     f = refresh()
     print(len(f["items"]), "items,", len(f["stories"]), "stories")
-    scored = score_outlets(args.per_outlet, f["items"], lambda text: wording(text, engine.classify))
+    scored = score_outlets(args.per_outlet, f["items"], lambda text: wording(text, engine.classify) | direction.read(text))
     for p in sorted(positions(scored), key=lambda p: p["tilt"] or 0):
         print(f"{p['outlet']:30} econ {p['economic']}  social {p['social']}  loaded {p['loaded']}  opinion {p['opinion']}  ({p['scored']}/{p['n']} scored)")

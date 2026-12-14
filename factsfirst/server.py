@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from factsfirst import coverage, feeds, history, lean, photo
+from factsfirst import coverage, direction, feeds, history, lean, photo
 from factsfirst import rewrite as claude
 from factsfirst.biases import BIAS_TYPES
 from factsfirst.jev import JevEngine, JevError
@@ -248,7 +248,7 @@ def article_lean(req: LeanRequest) -> dict:
     url = req.url.split("#")[0]
     known = feeds.leans().get(url) or next((e for e in history.entries() if e["url"] == url and e.get("at_lean")), None)
     if known and not req.text.strip():
-        out = {"summary": "", **{k: known.get(k) for k in ("economic", "social", "label", "loaded", "opinion")}}
+        out = {"summary": "", **{k: known.get(k) for k in ("economic", "social", "label", "loaded", "opinion", "local", "local_label")}}
         history.record({"url": url, "title": known.get("title") or req.title, **out, "at_lean": int(time.time())})
         return out
     try:
@@ -258,15 +258,21 @@ def article_lean(req: LeanRequest) -> dict:
             if not article:
                 return {"message": "Could not read that page as an article."}
             title, text = article["title"], article["text"]
-        out = lean.estimate(title, text)
-        if out is None:
-            return {"message": "No lean estimate for this article."}
-        out |= wording(text, lambda own: app.state.local.classify(own))
-        if req.url.startswith("http"):
-            history.record({"url": req.url, "title": title, **out, "at_lean": int(time.time())})
     except Exception as e:
         log.warning("lean failed: %s", e)
         return {"message": "Lean estimate is unavailable right now."}
+    # What this machine reads on its own comes first, so it still answers when Claude does not.
+    own = wording(text, lambda own: app.state.local.classify(own)) | direction.read(text)
+    try:
+        out = lean.estimate(title, text)
+    except Exception as e:
+        log.warning("lean failed: %s", e)
+        return {"message": "Lean estimate is unavailable right now.", **own}
+    if out is None:
+        return {"message": "No lean estimate for this article.", **own}
+    out |= own
+    if req.url.startswith("http"):
+        history.record({"url": req.url, "title": title, **out, "at_lean": int(time.time())})
     return out
 
 
@@ -661,6 +667,7 @@ def chart(kind: str | None = None) -> dict:
         "reader": feeds.position(read),
         "articles": [{**e, "tilt": feeds._mean([e.get("economic"), e.get("social")]), "lean": table.get(e["outlet"])} for e in read],
         "agreement": feeds.agreement(dots, table),
+        "agreement_local": feeds.agreement(dots, table, key="local"),
     }
 
 
