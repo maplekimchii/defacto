@@ -13,7 +13,7 @@ marks loaded wording in posts (experimental).
 **In the app** (`http://localhost:8000/app`): stories several outlets are covering right now
 (from the outlets' own RSS feeds), any story as one neutral brief in which every sentence
 names the outlets that reported it, and a chart of outlets (lean against loaded wording, or economic against social lean) with
-your own dot: the average of the news articles you read. Any one outlet's article can also be read inside the app: its text shows at once, then a three-step slider shows it as written, with loaded wording marked, or with those words swapped for neutral ones (quotes untouched). The outlet's own promotion lines (links in capitals, sign-up and app prompts) are removed before the text is shown or scored. A bar pinned to the top of the article gives its lean, loaded-wording share and opinion share.
+your own dot: the average of the news articles you read. Any one outlet's article can also be read inside the app: its text shows at once, then a control switches between the text as written and with loaded wording swapped for neutral words (quotes untouched), and a switch turns the highlight on those words on or off. The outlet's own promotion lines (links in capitals, sign-up and app prompts) are removed before the text is shown or scored. A bar pinned to the top of the article gives its lean, loaded-wording share and opinion share.
 
 **Lean is read from the text, not the masthead.** Claude gets the article with outlet names
 removed and must quote the words it judged by. On 300 articles from outlets a trained model

@@ -357,8 +357,8 @@ const Read = ({ reading, onRead, upNext, onOpen, onBack }) => {
 // The reading column: narrow enough to read as an article.
 const Column = ({ children }) => <VStack gap={5} maxWidth={660} style={{ flex: "1 1 min(480px, 100%)", minWidth: 0 }}>{children}</VStack>;
 
-// Loaded wording inside the article text: a dotted underline, with the reason on hover.
-const MARK_STYLE = { background: "none", color: "inherit", textDecoration: "underline dotted", textUnderlineOffset: "0.25em", cursor: "help" };
+// Loaded wording inside the article text, and the plain words that replace it: highlighted, with the reason on hover.
+const MARK_STYLE = { background: "color-mix(in srgb, var(--color-accent) 16%, transparent)", color: "inherit", borderRadius: 3, cursor: "help" };
 
 const SLANT_NAME = { "-2": "Left", "-1": "Lean left", 0: "Neutral", 1: "Lean right", 2: "Right" };
 const SLANT_OUTLET = { "-2": "a strongly left-leaning", "-1": "a slightly left-leaning", 1: "a slightly right-leaning", 2: "a strongly right-leaning" };
@@ -540,27 +540,25 @@ function Meter({ article, lean, rating, isQuick }) {
   const tilt = lean && [lean.economic, lean.social].filter((v) => v != null);
   const share = (v) => `${Math.round(v * 100)}%`;
   const loaded = lean?.loaded ?? (rating?.own ? rating.flagged / rating.own : null);
+  const stat = (label, value, tip) => (
+    <Tooltip content={tip}>
+      <VStack gap={0}>
+        <Text type="supporting" color="secondary">{label}</Text>
+        <Text weight="semibold">{value}</Text>
+      </VStack>
+    </Tooltip>
+  );
   return (
-    <HStack gap={4} vAlign="center" wrap="wrap" padding={[2, 0]} style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--color-background-body)", borderBottom: "1px solid var(--color-border)" }}>
+    <HStack gap={5} vAlign="center" wrap="wrap" padding={[3, 0]} style={{ position: "sticky", top: 0, zIndex: 2, background: "var(--color-background-body)", borderBottom: "1px solid var(--color-border)" }}>
       {article.outlet && <OutletToken a={article} />}
-      <HStack gap={2} vAlign="center">
+      <VStack gap={0}>
         <Text type="supporting" color="secondary">Lean</Text>
-        {tilt?.length ? <><LeanMeter value={Math.round((tilt.reduce((a, b) => a + b, 0) / tilt.length) * 100) / 100} /><Text type="supporting">{leanWords(lean)}</Text></>
-          : <Text type="supporting" color="secondary">{lean ? (lean.label ? leanWords(lean) : "not available right now") : "estimating…"}</Text>}
-      </HStack>
-      {lean?.local_label && (
-        <Tooltip content="A second opinion from a model that runs on this machine, with no Claude call. It reads each paragraph with outlet names hidden. It is right about an outlet's side more often than about one article.">
-          <Text type="supporting"><Text as="span" type="supporting" color="secondary">Our model </Text>{leanWords({ label: lean.local_label })}</Text>
-        </Tooltip>
-      )}
-      <Tooltip content="The share of the writer's own sentences that defacto's bias model flags as loaded wording. Quotes are left out.">
-        <Text type="supporting"><Text as="span" type="supporting" color="secondary">Loaded wording </Text>{loaded == null ? (isQuick ? "counting…" : "too short to say") : share(loaded)}</Text>
-      </Tooltip>
-      {lean?.opinion != null && (
-        <Tooltip content="The share of the writer's own sentences that defacto's second model does not label plain fact.">
-          <Text type="supporting"><Text as="span" type="supporting" color="secondary">Opinion </Text>{share(lean.opinion)}</Text>
-        </Tooltip>
-      )}
+        {tilt?.length ? <HStack gap={2} vAlign="center"><LeanMeter value={Math.round((tilt.reduce((a, b) => a + b, 0) / tilt.length) * 100) / 100} /><Text weight="semibold">{leanWords(lean)}</Text></HStack>
+          : <Text color="secondary">{lean ? (lean.label ? leanWords(lean) : "not available right now") : "estimating…"}</Text>}
+      </VStack>
+      {lean?.local_label && stat("Our model", leanWords({ label: lean.local_label }), "A second opinion from a model that runs on this machine, with no Claude call. It reads each paragraph with outlet names hidden. It is right about an outlet's side more often than about one article.")}
+      {stat("Loaded wording", loaded == null ? (isQuick ? "counting…" : "too short to say") : share(loaded), "The share of the writer's own sentences that defacto's bias model flags as loaded wording. Quotes are left out.")}
+      {lean?.opinion != null && stat("Opinion", share(lean.opinion), "The share of the writer's own sentences that defacto's second model does not label plain fact.")}
     </HStack>
   );
 }
@@ -572,7 +570,8 @@ function Article({ reading, onRead }) {
   const url = reading.request.article;
   const [data, setData] = useState(null);
   const [lean, setLean] = useState(null);
-  const [step, setStep] = useState(1); // 0 as written, 1 loaded wording marked, 2 reworded neutrally
+  const [wording, setWording] = useState("written"); // the outlet's own words, or loaded wording swapped for plain words
+  const [marked, setMarked] = useState(true); // highlight the loaded wording, or the words that replaced it
   const seq = useRef(0);
 
   useEffect(() => {
@@ -597,9 +596,10 @@ function Article({ reading, onRead }) {
 
   const { article, analysis } = data;
   const own = (s) => s.marks.filter((m) => !m.quoted);
-  const count = analysis.sentences.reduce((n, s) => n + own(s).length, 0);
+  const found = analysis.sentences.reduce((n, s) => n + own(s).length, 0);
   const swaps = analysis.sentences.reduce((n, s) => n + own(s).filter((m) => m.neutral != null).length, 0);
-  const shown = data.quick ? 0 : step;
+  const isNeutral = !data.quick && wording === "neutral";
+  const isMarked = !data.quick && marked;
   return (
     <Section>
       <HStack hAlign="center">
@@ -612,31 +612,35 @@ function Article({ reading, onRead }) {
           <Meter article={article} lean={lean} rating={data.quick ? null : analysis.rating} isQuick={data.quick} />
           {article.image && <Photo src={article.image} ratio={16 / 9} by={article.outlet} />}
           <HStack gap={4} vAlign="center" hAlign="between" wrap="wrap">
-            <Slider
-              label="How it is worded"
-              description={data.quick ? "Finding the loaded wording…" : shown === 2
-                ? `${swaps} loaded word${swaps === 1 ? "" : "s"} or phrase${swaps === 1 ? "" : "s"} reworded. Hover one for the outlet's own words. Quotes are left as said.`
-                : shown === 1 ? `${count} loaded word${count === 1 ? "" : "s"} or phrase${count === 1 ? "" : "s"} marked. Hover one for the reason.` : "The article as the outlet wrote it."}
-              min={0} max={2} step={1} value={data.quick ? 0 : step} onChange={setStep} valueDisplay="none"
-              marks={[{ value: 0, label: "As written" }, { value: 1, label: "Marked" }, { value: 2, label: "Neutral" }]}
-              isDisabled={data.quick} disabledMessage="Finding the loaded wording…"
-              containerStyle={{ paddingInline: 30, flex: "1 1 280px" }}
-            />
+            <VStack gap={2} style={{ flex: "1 1 280px" }}>
+              <HStack gap={4} vAlign="center" wrap="wrap">
+                <SegmentedControl label="How it is worded" value={isNeutral ? "neutral" : "written"} onChange={setWording} isDisabled={data.quick}>
+                  <SegmentedControlItem value="written" label="As written" />
+                  <SegmentedControlItem value="neutral" label="Neutral" />
+                </SegmentedControl>
+                <Switch label="Mark loaded wording" value={isMarked} onChange={setMarked} isDisabled={data.quick} />
+              </HStack>
+              <Text type="supporting" color="secondary">
+                {data.quick ? "Finding the loaded wording…" : isNeutral
+                  ? `${count(swaps, "loaded word")} or phrases reworded${isMarked ? ". Hover one for the outlet's own words" : ""}. Quotes are left as said.`
+                  : isMarked ? `${count(found, "loaded word")} or phrases marked. Hover one for the reason.` : "The article as the outlet wrote it."}
+              </Text>
+            </VStack>
             {!reading.back && <Button size="sm" label="Read the rewrite from several outlets" onClick={() => onRead(article.title, { url })} />}
           </HStack>
           {data.paragraphs.map((ids, i) => (
             <Text key={i} as="p" type="large">
               {ids.map((id) => {
                 const s = analysis.sentences[id];
-                return segments(s.text, shown ? own(s) : []).map((piece, k) => {
+                return segments(s.text, isNeutral || isMarked ? own(s) : []).map((piece, k) => {
                   if (!piece.mark) return piece.text;
                   // Neutral: the outlet's loaded words give way to plain ones; a mark with no safe rewording stays as written.
-                  const swap = shown === 2 && piece.mark.neutral != null;
+                  const swap = isNeutral && piece.mark.neutral != null;
+                  const words = swap ? piece.mark.neutral || " " : piece.text;
+                  if (!isMarked) return words;
                   return (
                     <Tooltip key={`${id}-${k}`} content={swap ? `The outlet wrote: “${piece.text}”` : markNote(piece.mark)}>
-                      <mark style={swap ? { ...MARK_STYLE, textDecoration: "none", background: "color-mix(in srgb, var(--color-accent) 16%, transparent)", borderRadius: 3 } : MARK_STYLE}>
-                        {swap ? piece.mark.neutral || " " : piece.text}
-                      </mark>
+                      <mark style={MARK_STYLE}>{words}</mark>
                     </Tooltip>
                   );
                 }).concat(" ");
