@@ -563,7 +563,11 @@ function Meter({ article, lean, rating, isQuick }) {
       <VStack gap={0}>
         <Text type="supporting" color="secondary">Lean</Text>
         {tilt?.length ? <HStack gap={2} vAlign="center"><LeanMeter value={Math.round((tilt.reduce((a, b) => a + b, 0) / tilt.length) * 100) / 100} /><Text weight="semibold">{leanWords(lean)}</Text></HStack>
-          : <Text color="secondary">{lean ? (lean.label ? leanWords(lean) : "not available right now") : "estimating…"}</Text>}
+          // Claude answered with no lean on either axis (a straight report: `summary` says why), or could not be reached (`message`).
+          : !lean ? <Text color="secondary">estimating…</Text>
+          : lean.label ? <Text color="secondary">{leanWords(lean)}</Text>
+          : lean.message ? <Text color="secondary">not available right now</Text>
+          : <Tooltip content={lean.summary || "Claude found no lean on either axis."}><Text weight="semibold">no clear lean</Text></Tooltip>}
       </VStack>
       {lean?.local_label && stat("Our model", leanWords({ label: lean.local_label }), "A second opinion from a model that runs on this machine, with no Claude call. It reads each paragraph with outlet names hidden. It is right about an outlet's side more often than about one article.")}
       {stat("Loaded wording", loaded == null ? (isQuick ? "counting…" : "too short to say") : share(loaded), "The share of the writer's own sentences that defacto's bias model flags as loaded wording. Quotes are left out.")}
@@ -699,13 +703,15 @@ function Chart() {
       options={[...(none ? [{ value: "none", label: none }] : []), ...Object.entries(METRICS).map(([value, m]) => ({ value, label: m.label, disabled: value !== plot[key] && keys.includes(value) }))]} />
   );
   const thin = data.outlets.filter((o) => !outlets.includes(o)).map((o) => o.outlet);
+  // The reader's dot, the mean of what they read, wherever it has a value on every chosen axis (it has none for story choice).
+  const you = data.reader && keys.every((k) => data.reader[k] != null) ? data.reader : null;
   return (
     <VStack gap={0}>
       <Section dividers={["bottom"]}>
         <VStack gap={3}>
           <VStack gap={1}>
             <Heading level={2}>Where outlets write from</Heading>
-            <Text type="supporting" color="secondary">{about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements: point at a dot to see the range its true place is likely in.</Text>
+            <Text type="supporting" color="secondary">{about} Dot colour is the outlet's published AllSides rating (blue left, grey centre, red right), for comparison only. Estimates from a few articles each, not measurements: point at a dot to see the range its true place is likely in. {you ? "Your dot is the average of every article you read." : ""}</Text>
           </VStack>
           <HStack style={{ overflowX: "auto", scrollbarWidth: "none" }}>
             <VStack style={{ flex: "none" }}>
@@ -728,7 +734,7 @@ function Chart() {
             {!plot.z && <Switch label="How sure, for every outlet" size="sm" value={margins} onChange={setMargins} />}
           </HStack>
           {kind !== "all" && <Text type="supporting" color="secondary">An opinion piece is one its outlet files under opinion, or one where at least half of the writer's own sentences are not plain fact. Everything else counts as a news report.</Text>}
-          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} x={plot.x} y={plot.y} z={plot.z} label="Outlets" /> : <LeanChart outlets={outlets} x={plot.x} y={plot.y} isMarginShown={margins} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
+          {outlets.length ? (plot.z ? <LeanChart3D outlets={outlets} reader={you} x={plot.x} y={plot.y} z={plot.z} label="Outlets and you" /> : <LeanChart outlets={outlets} reader={you} x={plot.x} y={plot.y} isMarginShown={margins} />) : <EmptyState isCompact title="No outlet articles scored yet" description="Run: uv run --env-file .env python -m factsfirst.feeds" />}
           {thin.length > 0 && <Text type="supporting" color="secondary">{`Not plotted, too few scored articles: ${thin.join(", ")}.`}</Text>}
           {agreement?.n >= 5 && (
             <Text>{`A check on the lean: read from the text alone, with outlet names hidden, ${agreement.agree} of ${agreement.n} outlets land on the side AllSides rates them (left, centre or right). ${agreement.opposite} land${agreement.opposite === 1 ? "s" : ""} on the opposite side.`}</Text>
@@ -761,9 +767,9 @@ function History() {
         <VStack gap={3}>
           <VStack gap={1}>
             <Heading level={2}>Where you read</Heading>
-            <Text type="supporting" color="secondary">Each dot is one article you opened. Across: how far it leans, estimated from its text with outlet names hidden; an article with no clear lean sits on the middle line. Up: its share of loaded wording. In depth: its share of opinion. Dot colour is the outlet's published AllSides rating. Drag to turn it.</Text>
+            <Text type="supporting" color="secondary">Each dot is one article you opened: point at one to see its headline and outlet. Across: how far it leans, estimated from its text with outlet names hidden; an article with no clear lean sits on the middle line. Up: its share of loaded wording. In depth: its share of opinion. Dot colour is the outlet's published AllSides rating. Drag to turn it.</Text>
           </VStack>
-          {dots.length ? <LeanChart3D outlets={dots} reader={you} x="tilt" y="loaded" z="opinion" label="The articles you read and your average" /> : <EmptyState isCompact title="Nothing read yet" description="Read news articles with the extension installed, or paste a link above." />}
+          {dots.length ? <LeanChart3D outlets={dots} reader={you} x="tilt" y="loaded" z="opinion" label="The articles you read and your average" isNamed={false} /> : <EmptyState isCompact title="Nothing read yet" description="Read news articles with the extension installed, or paste a link above." />}
           {reader
             ? <Text>{`Your dot is the average of what you read: ${reader.scored} article${reader.scored === 1 ? "" : "s"} showed a lean, of ${reader.n} read in all.`}</Text>
             : <Text color="secondary">You have no dot yet: read news articles with the extension installed, or paste a link above.</Text>}
@@ -789,7 +795,7 @@ function History() {
                 align="first-line"
                 label={<Link href={a.url} isExternalLink color="primary">{a.title || a.url}</Link>}
                 description={<Text type="supporting" color="secondary">{a.yours ? `${a.outlet} · bias rating: you ${a.yours}, defacto ${a.defacto}` : a.outlet}</Text>}
-                endContent={<Token size="sm" color={LEAN_TOKEN[a.label] || "default"} label={a.label ? (a.label === "centre" ? "no clear lean" : `leans ${a.label}`) : "no signal"} />}
+                endContent={<Token size="sm" color={LEAN_TOKEN[a.label] || "default"} label={a.label && a.label !== "centre" ? `leans ${a.label}` : a.at_lean ? "no clear lean" : "not scored"} />}
               />
             ))}
           </List>

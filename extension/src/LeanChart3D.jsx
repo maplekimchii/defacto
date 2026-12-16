@@ -12,8 +12,9 @@ const EDGES = CORNERS.flatMap((p, i) => CORNERS.slice(i + 1).filter((q) => p.fil
 const still = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
-// A dot is named by `outlet`; `id` tells dots with the same name apart, and `title` adds a line when one is pointed at.
-export function LeanChart3D({ outlets, reader, x, y, z, label = "Outlets and you" }) {
+// A dot is named by `outlet`; `id` tells dots with the same name apart, and `title` leads the box when one is pointed at.
+// `isNamed` false labels only the reader: many articles share an outlet, so outlet names on every dot read as noise.
+export function LeanChart3D({ outlets, reader, x, y, z, label = "Outlets and you", isNamed = true }) {
   const box = useRef(null);
   // Everything the animation moves lives here, not in state: one frame loop reads and writes it, then redraws.
   const view = useRef({ yaw: -0.6, pitch: still() ? REST : 1.25, coast: 0, spin: !still(), intro: true, drag: null, at: {}, goal: {}, hot: null });
@@ -66,7 +67,7 @@ export function LeanChart3D({ outlets, reader, x, y, z, label = "Outlets and you
     .sort((a, b) => a.p.near - b.p.near); // far dots first, so near ones draw over them
   // Named without hovering: the reader, the five highest and the two furthest apart across.
   const by = (key) => [...all].sort((a, b) => b[key] - a[key]);
-  const named = new Set(["You", ...by(y).slice(0, 5).map((d) => d.id), by(x)[0]?.id, by(x).at(-1)?.id]);
+  const named = new Set(isNamed ? ["You", ...by(y).slice(0, 5).map((d) => d.id), by(x)[0]?.id, by(x).at(-1)?.id] : ["You"]);
   // The upright scale stands on the floor corner furthest from the eye.
   const back = [[-1, -1], [1, -1], [1, 1], [-1, 1]].sort((a, b) => at(a[0], 0, a[1]).near - at(b[0], 0, b[1]).near)[0];
   const quiet = { fill: "var(--color-text-secondary)", fontSize: 12 };
@@ -130,7 +131,7 @@ export function LeanChart3D({ outlets, reader, x, y, z, label = "Outlets and you
 
       {tip && (() => {
         const cut = (t) => (t.length > 56 ? `${t.slice(0, 55)}…` : t);
-        const lines = [tip.d.name, ...(tip.d.title ? [cut(tip.d.title)] : []), [x, z].map((key) => `${METRICS[key].short} ${show(key, tip.d[key])}`).join(" · "), `${METRICS[y].short} ${show(y, tip.d[y])}`];
+        const lines = [...(tip.d.title ? [cut(tip.d.title), tip.d.name] : [tip.d.name]), [x, z].map((key) => `${METRICS[key].short} ${show(key, tip.d[key])}`).join(" · "), `${METRICS[y].short} ${show(y, tip.d[y])}`];
         const w = Math.max(...lines.map((l) => l.length)) * 6.6 + 20;
         const left = clamp(tip.p.x - w / 2, 4, W - w - 4);
         const top = tip.p.y - 84 < 4 ? tip.p.y + 18 : tip.p.y - 84;
